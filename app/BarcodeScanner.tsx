@@ -50,7 +50,7 @@ export default function BarcodeScanner({
     let scanned = false;
     let stream: MediaStream | undefined;
     let scanTimer: number | undefined;
-    let closeTimer: number | undefined;
+   
 
     const angles = [
       0, 90, 45, 135,
@@ -73,20 +73,17 @@ export default function BarcodeScanner({
       }
     }
 
-    function acceptBarcode(code: string) {
-      if (!active || scanned) return;
+   function acceptBarcode(code: string) {
+  if (!active || scanned) return;
 
-      scanned = true;
-      setDetected(code);
-      stopCamera();
+  scanned = true;
+  setDetected(code);
 
-      closeTimer = window.setTimeout(() => {
-        if (!active) return;
+  stopCamera();
 
-        onScanRef.current(code);
-        onCloseRef.current();
-      }, 400);
-    }
+  onScanRef.current(code);
+  onCloseRef.current();
+}
 
     function scanFrame() {
       if (!active || scanned || !video) return;
@@ -144,7 +141,7 @@ export default function BarcodeScanner({
         }
       }
 
-      scanTimer = window.setTimeout(scanFrame, 120);
+     scanTimer = window.setTimeout(scanFrame, 20);
     }
 
     async function startCamera() {
@@ -201,7 +198,7 @@ export default function BarcodeScanner({
     return () => {
       active = false;
       window.clearTimeout(timer);
-      window.clearTimeout(closeTimer);
+    
       stopCamera();
     };
   }, []);

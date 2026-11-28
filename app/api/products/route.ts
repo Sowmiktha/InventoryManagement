@@ -2,7 +2,7 @@
 import { NextResponse } from "next/server";
 import pool from "@/lib/db";
 
-// GET: Retrieve all products
+// GET: Retrieve active products
 export async function GET() {
   try {
     const result = await pool.query(`
@@ -15,11 +15,9 @@ export async function GET() {
         minimum_stock AS "minimumStock",
         barcode,
         created_at AS "createdAt"
-      
-FROM products
-WHERE is_active = TRUE
-ORDER BY id DESC
-
+      FROM products
+      WHERE is_active = TRUE
+      ORDER BY id DESC
     `);
 
     const products = result.rows.map((product) => ({
@@ -28,6 +26,7 @@ ORDER BY id DESC
     }));
 
     return NextResponse.json(products);
+
   } catch (error) {
     console.error("Fetch products error:", error);
 
@@ -38,7 +37,7 @@ ORDER BY id DESC
   }
 }
 
-// POST: Add a new product
+// POST: Register a new product
 export async function POST(request: Request) {
   try {
     const body = await request.json();
@@ -63,12 +62,20 @@ export async function POST(request: Request) {
     if (
       !name ||
       name.length > 150 ||
+      body.price == null ||
+      body.price === "" ||
       !Number.isFinite(price) ||
       price < 0 ||
+      body.quantity == null ||
+      body.quantity === "" ||
       !Number.isInteger(quantity) ||
       quantity < 0 ||
+      quantity > 2147483647 ||
+      body.minimumStock == null ||
+      body.minimumStock === "" ||
       !Number.isInteger(minimumStock) ||
       minimumStock < 0 ||
+      minimumStock > 2147483647 ||
       category.length > 100 ||
       barcode.length > 100
     ) {
@@ -80,8 +87,16 @@ export async function POST(request: Request) {
 
     const result = await pool.query(
       `INSERT INTO products
-        (name, category, price, quantity, minimum_stock, barcode)
-       VALUES ($1, $2, $3, $4, $5, $6)
+        (
+          name,
+          category,
+          price,
+          quantity,
+          minimum_stock,
+          barcode,
+          is_active
+        )
+       VALUES ($1, $2, $3, $4, $5, $6, TRUE)
        RETURNING
          id,
          name,
@@ -107,6 +122,7 @@ export async function POST(request: Request) {
     };
 
     return NextResponse.json(product, { status: 201 });
+
   } catch (error) {
     console.error("Create product error:", error);
 
@@ -116,8 +132,21 @@ export async function POST(request: Request) {
       "code" in error &&
       error.code === "23505"
     ) {
+      if (
+        "constraint" in error &&
+        error.constraint === "products_barcode_unique"
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              "This barcode is already assigned to an active product."
+          },
+          { status: 409 }
+        );
+      }
+
       return NextResponse.json(
-        { error: "This barcode is already assigned to another product" },
+        { error: "A duplicate product record was detected" },
         { status: 409 }
       );
     }
@@ -127,15 +156,15 @@ export async function POST(request: Request) {
       { status: 500 }
     );
   }
-} 
+}
 
-
+// DELETE: Remove product from active inventory
 export async function DELETE(request: Request) {
   try {
     const { id } = await request.json();
 
-    if (!Number.isInteger(id) || id <= 0) {
-      return Response.json(
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return NextResponse.json(
         { error: "Invalid product ID" },
         { status: 400 }
       );
@@ -145,33 +174,34 @@ export async function DELETE(request: Request) {
       `UPDATE products
        SET is_active = FALSE
        WHERE id = $1 AND is_active = TRUE
-       RETURNING id, name`,
+       RETURNING id, name, barcode`,
       [id]
     );
 
     if (result.rowCount === 0) {
-      return Response.json(
+      return NextResponse.json(
         { error: "Product not found" },
         { status: 404 }
       );
     }
 
-    return Response.json({
-      message: "Product removed successfully",
+    return NextResponse.json({
+      message:
+        "Product removed successfully. Barcode is available for reuse.",
       product: result.rows[0],
     });
+
   } catch (error) {
     console.error("Delete product error:", error);
 
-    return Response.json(
+    return NextResponse.json(
       { error: "Failed to remove product" },
       { status: 500 }
     );
   }
 }
 
-
-
+// PATCH: Edit active product details
 export async function PATCH(request: Request) {
   try {
     const body = await request.json();
@@ -191,7 +221,6 @@ export async function PATCH(request: Request) {
     const price = Number(body.price);
     const minimumStock = Number(body.minimumStock);
 
-    // Validate the updated product details
     if (
       !Number.isSafeInteger(id) ||
       id <= 0 ||
@@ -214,7 +243,6 @@ export async function PATCH(request: Request) {
       );
     }
 
-    // Update the existing product
     const result = await pool.query(
       `UPDATE products
        SET
