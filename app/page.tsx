@@ -316,6 +316,19 @@ async function updateProduct(
 >
   Sales History
 </Link>
+<Link
+  href="/suppliers"
+  className="rounded-lg px-3 py-2 text-slate-600 hover:bg-slate-100"
+>
+  Suppliers
+</Link>
+
+<Link
+  href="/notifications"
+  className="rounded-lg px-3 py-2 text-slate-600 hover:bg-slate-100"
+>
+  Notifications
+</Link>
 
           </nav>
         </div>
