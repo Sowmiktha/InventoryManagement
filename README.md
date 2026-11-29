@@ -12,14 +12,14 @@ StockPilot is an inventory and point-of-sale (POS) app built with Next.js 16 (Ap
 
 - Inventory dashboard: product list, search, add, **edit**, delete (with confirmation), total product/unit counts and low-stock indicators.
 - Barcode stock adjustments: add or remove stock from the dashboard; every change is shown in the stock movement history.
-- Barcode scanning: keyboard scanners enter into any barcode/search field, plus optional **camera** and native **USB/serial (Web Serial)** scanners.
+- Barcode scanning: keyboard scanners enter into any barcode/search field, plus optional **camera** decoding with ZXing and native **USB/serial (Web Serial)** scanners.
 - Sales screen: product search/barcode scanning, cart quantity controls, cash/UPI/card payment, cash-received and change-due helper, and checkout.
 - Sales history on the sales page (latest 10) and a full `/sales-history` page with search.
 - Printable receipt page at `/receipt/[id]` with a print button and print stylesheet.
 - Reports & analytics at `/reports`: revenue, sales count, units sold, average sale, payment-method split, top products and low-stock alerts, with a 7/30/90/all-time filter.
 - Shared navigation with a clickable StockPilot brand that returns to the dashboard and reloads it when already there, reusable sales table, reusable confirmation dialog, accessible camera/serial scanners and shared currency/date/report helpers.
 - Idempotent SQL migrations with a migration tracking table and `npm run db:migrate`.
-- 37 unit/component tests (Vitest + React Testing Library), typecheck/lint scripts, CI, Docker, local Git history and a clean `npm audit` report.
+- 38 unit/component tests (Vitest + React Testing Library), typecheck/lint scripts, CI, Docker, local Git history and a clean `npm audit` report.
 
 ## Project structure
 
@@ -49,7 +49,7 @@ StockPilot is an inventory and point-of-sale (POS) app built with Next.js 16 (Ap
 | `components/ReceiptView.tsx` | Client receipt loader with retry, missing and invalid-ID states. |
 | `components/ConfirmDialog.tsx` | Accessible confirmation dialog. |
 | `components/PrintButton.tsx` | `window.print()` trigger for receipts. |
-| `tests/` | 10 files / 37 Vitest tests covering helpers and interactive components. |
+| `tests/` | 10 files / 38 Vitest tests covering helpers and interactive components. |
 | `db/migrations/` | Versioned SQL schema migrations applied by the migration script. |
 | `scripts/migrate.mjs` | Idempotent migration runner with an advisory lock and `schema_migrations` tracking table. |
 | `.github/workflows/ci.yml` | Lint, typecheck, test and build on push/pull request. |
@@ -65,7 +65,7 @@ Checkout sends only product IDs, quantities and the payment method. The API read
 
 Product editing uses `PATCH /api/products` for partial updates and `PUT /api/products` for full replacement of editable details. Both validate the product ID and fields, preserve `is_active`, and return `409` when a barcode belongs to another product. Stock quantity is changed through `/api/inventory` so every movement stays recorded.
 
-Camera scanning uses `BarcodeDetector` where available and requests the rear camera on HTTPS/localhost. The scanner releases the camera automatically after a successful scan, when stopped manually, or when the component unmounts.
+Camera scanning uses the ZXing browser decoder and requests the rear camera on HTTPS/localhost. It decodes EAN-13/8, UPC-A/E, Code 128, Code 39, ITF and QR codes without depending on the native `BarcodeDetector` API. The scanner releases the camera automatically after a successful scan, when stopped manually, or when the component unmounts.
 
 USB/RS-232 scanners that present as a serial port are read with the Web Serial API in Chrome or Edge on HTTPS/localhost. The user picks the device and baud rate (default 9600), then connected scans stay active for multiple reads. `\r`, `\n` and `\r\n` terminate a scan; a short idle timeout also flushes devices that omit a terminator. Ports and reader locks are released on disconnect, unmount or error. Unsupported browsers still support keyboard scanners and typed barcodes.
 
@@ -94,7 +94,7 @@ Migrations are versioned in `db/migrations/` and safe to rerun. Sample seed data
 
 ## Deployment
 
-- **CI:** `.github/workflows/ci.yml` installs with `npm ci`, then runs lint, typecheck, 37 tests and a production build on Node 22.
+- **CI:** `.github/workflows/ci.yml` installs with `npm ci`, then runs lint, typecheck, 38 tests and a production build on Node 22.
 - **Docker:** `docker build -t stockpilot .` followed by `docker run -p 3000:3000 --env-file .env.local stockpilot`. Provide the database settings at runtime and apply migrations with `docker run --rm --env-file .env.local stockpilot npm run db:migrate` before first use.
 - **Hosted Node platforms:** set the five `DB_*` environment variables in the platform's dashboard, run `npm ci && npm run db:migrate && npm run build`, then `npm start`.
 
@@ -118,7 +118,7 @@ Next.js 16 with the App Router, React 19, TypeScript, Tailwind CSS 4, Vitest, `p
 The browser sends HTTP requests to `/api/...` route handlers. Those handlers use the shared pool in `lib/db.ts` to run parameterised SQL.
 
 **How is a barcode used?**  
-It is stored on the product, used by the dashboard stock-adjustment form, typed or keyboard-scanned into the sales search field, read from a camera with the Barcode Detector API, or read directly from a USB/RS-232 scanner through Web Serial.
+It is stored on the product, used by the dashboard stock-adjustment form, typed or keyboard-scanned into the sales search field, read from a camera with the ZXing browser decoder, or read directly from a USB/RS-232 scanner through Web Serial.
 
 **How do you edit a product?**  
 The dashboard Edit button opens a prefilled form and sends `PATCH /api/products`. `PUT /api/products` is also available when a client needs to replace all editable fields. Stock changes still go through `/api/inventory` so they remain auditable.

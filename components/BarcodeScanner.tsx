@@ -1,26 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-
-type DetectedBarcode = { rawValue: string };
-
-type BarcodeDetectorLike = {
-  detect(source: HTMLVideoElement): Promise<DetectedBarcode[]>;
-};
-
-type BarcodeDetectorConstructor = new (options?: {
-  formats?: string[];
-}) => BarcodeDetectorLike;
-
-type ScannerWindow = Window & {
-  BarcodeDetector?: BarcodeDetectorConstructor;
-};
-
-type ScannerNavigator = {
-  mediaDevices?: {
-    getUserMedia(constraints: MediaStreamConstraints): Promise<MediaStream>;
-  };
-};
+import type {
+  BrowserMultiFormatReader,
+  IScannerControls,
+} from "@zxing/browser";
 
 type ScannerStatus = "idle" | "starting" | "scanning";
 
@@ -29,16 +13,10 @@ type Props = {
   buttonLabel?: string;
 };
 
-const BARCODE_FORMATS = [
-  "ean_13",
-  "ean_8",
-  "upc_a",
-  "upc_e",
-  "code_128",
-  "code_39",
-  "itf",
-  "qr_code",
-];
+const CAMERA_CONSTRAINTS: MediaStreamConstraints = {
+  audio: false,
+  video: { facingMode: { ideal: "environment" } },
+};
 
 export default function BarcodeScanner({
   onDetected,
@@ -48,13 +26,11 @@ export default function BarcodeScanner({
   const [error, setError] = useState("");
 
   const videoRef = useRef<HTMLVideoElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const detectorRef = useRef<BarcodeDetectorLike | null>(null);
-  const frameRef = useRef<number | null>(null);
+  const readerRef = useRef<BrowserMultiFormatReader | null>(null);
+  const controlsRef = useRef<IScannerControls | null>(null);
   const scanningRef = useRef(false);
   const mountedRef = useRef(true);
   const onDetectedRef = useRef(onDetected);
-  const detectLoopRef = useRef<() => Promise<void>>(async () => {});
 
   useEffect(() => {
     onDetectedRef.current = onDetected;
@@ -66,116 +42,108 @@ export default function BarcodeScanner({
     return () => {
       mountedRef.current = false;
       scanningRef.current = false;
-
-      if (frameRef.current !== null) {
-        cancelAnimationFrame(frameRef.current);
-        frameRef.current = null;
-      }
-
-      streamRef.current?.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
+      controlsRef.current?.stop();
+      controlsRef.current = null;
+      readerRef.current = null;
     };
   }, []);
 
-  const stopScanner = useCallback((message = "") => {
-    scanningRef.current = false;
+  const stopScanner = useCallback(
+    (message = "", activeControls?: IScannerControls) => {
+      scanningRef.current = false;
 
-    if (frameRef.current !== null) {
-      cancelAnimationFrame(frameRef.current);
-      frameRef.current = null;
-    }
+      const controls = activeControls ?? controlsRef.current;
+      controlsRef.current = null;
+      readerRef.current = null;
 
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    streamRef.current = null;
-    detectorRef.current = null;
-
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
-
-    if (mountedRef.current) {
-      setStatus("idle");
-      setError(message);
-    }
-  }, []);
-
-  useEffect(() => {
-    detectLoopRef.current = async () => {
-      const video = videoRef.current;
-      const detector = detectorRef.current;
-
-      if (!scanningRef.current || !video || !detector || !streamRef.current) {
-        return;
-      }
-
-      try {
-        if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-          const barcodes = await detector.detect(video);
-          const barcode = barcodes
-            .map((item) => item.rawValue.trim())
-            .find((value) => value.length > 0);
-
-          if (barcode && scanningRef.current) {
-            onDetectedRef.current(barcode);
-            stopScanner();
-            return;
-          }
+      if (controls) {
+        try {
+          controls.stop();
+        } catch {
+          // The stream may already have been released by the decoder.
         }
-      } catch {
-        stopScanner("Camera scanning stopped unexpectedly. Try again.");
-        return;
       }
 
-      if (scanningRef.current) {
-        frameRef.current = requestAnimationFrame(() => {
-          void detectLoopRef.current();
-        });
+      if (videoRef.current) {
+        videoRef.current.srcObject = null;
       }
-    };
-  }, [stopScanner]);
+
+      if (mountedRef.current) {
+        setStatus("idle");
+        setError(message);
+      }
+    },
+    []
+  );
 
   async function startScanner() {
     setError("");
-    const scannerWindow = window as ScannerWindow;
-    const scannerNavigator = navigator as unknown as ScannerNavigator;
 
-    if (!scannerNavigator.mediaDevices?.getUserMedia || !scannerWindow.BarcodeDetector) {
+    if (!navigator.mediaDevices?.getUserMedia) {
       setError(
-        "Camera scanning is not supported in this browser. Type the barcode or use a keyboard barcode scanner instead."
+        "Camera scanning is not supported in this browser. Type the barcode or use a keyboard scanner instead."
       );
       return;
     }
 
     setStatus("starting");
+    scanningRef.current = true;
 
     try {
-      const stream = await scannerNavigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: { facingMode: { ideal: "environment" } },
-      });
-      const video = videoRef.current;
+      const { BarcodeFormat, BrowserMultiFormatReader } = await import(
+        "@zxing/browser"
+      );
+      const reader = new BrowserMultiFormatReader();
+      reader.possibleFormats = [
+        BarcodeFormat.EAN_13,
+        BarcodeFormat.EAN_8,
+        BarcodeFormat.UPC_A,
+        BarcodeFormat.UPC_E,
+        BarcodeFormat.CODE_128,
+        BarcodeFormat.CODE_39,
+        BarcodeFormat.ITF,
+        BarcodeFormat.QR_CODE,
+      ];
+      readerRef.current = reader;
 
-      if (!video) {
-        stream.getTracks().forEach((track) => track.stop());
-        throw new Error("Camera preview is unavailable");
+      const controls = await reader.decodeFromConstraints(
+        CAMERA_CONSTRAINTS,
+        videoRef.current ?? undefined,
+        (result, _error, activeControls) => {
+          if (!mountedRef.current || !scanningRef.current) return;
+
+          const barcode = result?.getText().trim();
+          if (!barcode) return;
+
+          onDetectedRef.current(barcode);
+          stopScanner("", activeControls);
+        }
+      );
+
+      if (!mountedRef.current) {
+        controls.stop();
+        return;
       }
 
-      streamRef.current = stream;
-      video.srcObject = stream;
-      await video.play();
-      detectorRef.current = new scannerWindow.BarcodeDetector({
-        formats: BARCODE_FORMATS,
-      });
-      scanningRef.current = true;
-      setStatus("scanning");
-      void detectLoopRef.current();
-    } catch (startError) {
-      streamRef.current?.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-      setStatus("idle");
+      if (!scanningRef.current) {
+        // A barcode was detected before the controls were assigned.
+        return;
+      }
 
+      controlsRef.current = controls;
+      setStatus("scanning");
+    } catch (startError) {
+      controlsRef.current?.stop();
+      controlsRef.current = null;
+      readerRef.current = null;
+      scanningRef.current = false;
+
+      if (!mountedRef.current) return;
+
+      setStatus("idle");
       const denied =
-        startError instanceof DOMException && startError.name === "NotAllowedError";
+        startError instanceof DOMException &&
+        startError.name === "NotAllowedError";
       setError(
         denied
           ? "Camera permission was denied. Allow camera access or type the barcode manually."
@@ -218,7 +186,7 @@ export default function BarcodeScanner({
 
       {!scanning && !error && (
         <p className="mt-1 text-xs text-slate-500">
-          Needs a supported browser and camera permission. Keyboard scanners and manual entry always work.
+          Camera scanning works in modern browsers with camera permission. Keyboard scanners and manual entry always work.
         </p>
       )}
 
