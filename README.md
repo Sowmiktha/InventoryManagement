@@ -1,0 +1,127 @@
+# StockPilot
+
+StockPilot is an inventory and point-of-sale (POS) app built with Next.js 16 (App Router), React 19, TypeScript and Tailwind CSS 4. The UI talks to the Next.js API routes with `fetch`; those routes use `pg` and PostgreSQL configured through `.env.local`.
+
+## Requirements
+
+- Node.js **22.12+** (CI and Docker use Node 22).
+- PostgreSQL configured through `.env.local`.
+- A browser with camera access for camera barcode scanning. Keyboard barcode scanners and manual entry work everywhere.
+
+## What is implemented
+
+- Inventory dashboard: product list, search, add, **edit**, delete (with confirmation), total product/unit counts and low-stock indicators.
+- Barcode stock adjustments: add or remove stock from the dashboard; every change is shown in the stock movement history.
+- Barcode scanning: keyboard scanners enter into any barcode/search field, plus an optional **camera scanner** on supported browsers.
+- Sales screen: product search/barcode scanning, cart quantity controls, cash/UPI/card payment, cash-received and change-due helper, and checkout.
+- Sales history on the sales page (latest 10) and a full `/sales-history` page with search.
+- Printable receipt page at `/receipt/[id]` with a print button and print stylesheet.
+- Reports & analytics at `/reports`: revenue, sales count, units sold, average sale, payment-method split, top products and low-stock alerts, with a 7/30/90/all-time filter.
+- Shared navigation, reusable sales table, reusable confirmation dialog, accessible camera scanner and shared currency/date/report helpers.
+- 26 unit/component tests (Vitest + React Testing Library), typecheck/lint scripts, CI, Docker, local Git history and a clean `npm audit` report.
+
+## Project structure
+
+| Path | Responsibility |
+| --- | --- |
+| `app/page.tsx` | Inventory dashboard, product add/edit form, delete confirmation, stock adjustment and movement history. |
+| `app/sales/page.tsx` | POS screen: search/scan, cart, payment, checkout and recent sales. |
+| `app/sales-history/page.tsx` | Searchable full sales history. |
+| `app/reports/page.tsx` | Reports and analytics computed from sales and products. |
+| `app/receipt/[id]/page.tsx` | Receipt route with a suspense boundary around the client receipt view. |
+| `app/layout.tsx` | Root layout and shared navigation. |
+| `app/globals.css` | Tailwind import, theme tokens and print styles. |
+| `app/api/products/route.ts` | Product GET, POST, **PATCH**, **PUT** and soft-delete endpoints. |
+| `app/api/inventory/route.ts` | Stock changes by barcode and movement history. |
+| `app/api/sales/route.ts` | Sales history (latest 50) and transactional checkout. |
+| `app/api/sales-history/route.ts` | Complete sales history with line items. |
+| `app/api/db-test/route.ts` | Database connection check. |
+| `lib/db.ts` | Shared PostgreSQL pool built from environment variables. |
+| `lib/format.ts` | Currency/date helpers, sales normalisation and report aggregation. |
+| `components/BarcodeScanner.tsx` | Camera barcode scanner using the browser Barcode Detector API. |
+| `components/SiteHeader.tsx` | Shared navigation with active-route state. |
+| `components/SalesHistoryTable.tsx` | Reusable sales table with receipt links and retry state. |
+| `components/StockAdjustmentForm.tsx` | Barcode-based ADD/REMOVE form. |
+| `components/ReceiptView.tsx` | Client receipt loader with retry, missing and invalid-ID states. |
+| `components/ConfirmDialog.tsx` | Accessible confirmation dialog. |
+| `components/PrintButton.tsx` | `window.print()` trigger for receipts. |
+| `tests/` | 7 files / 26 Vitest tests covering helpers and interactive components. |
+| `.github/workflows/ci.yml` | Lint, typecheck, test and build on push/pull request. |
+| `Dockerfile`, `.dockerignore` | Production container build on Node 22. |
+
+## How the app works
+
+Pages under `app/` are Client Components where interactivity is needed (`"use client"`). They call the API routes with `fetch` and never connect to PostgreSQL directly. The receipt route wraps a client `ReceiptView` in `Suspense`; it fetches `/api/sales-history` and renders retry, not-found and invalid-ID states.
+
+Both sales endpoints return slightly different shapes (`/api/sales` uses camelCase, `/api/sales-history` uses snake_case). `lib/format.ts` normalises them into one `Sale` type, so the shared sales table and reports work with either endpoint.
+
+Checkout sends only product IDs, quantities and the payment method. The API reads current prices and stock, saves a snapshot of each sold item, deducts stock and commits everything in one transaction. The cash-received field is a UI aid; the authoritative total always comes from the server.
+
+Product editing uses `PATCH /api/products` for partial updates and `PUT /api/products` for full replacement of editable details. Both validate the product ID and fields, preserve `is_active`, and return `409` when a barcode belongs to another product. Stock quantity is changed through `/api/inventory` so every movement stays recorded.
+
+Camera scanning uses `BarcodeDetector` where available and requests the rear camera on HTTPS/localhost. The scanner releases the camera automatically after a successful scan, when stopped manually, or when the component unmounts. Unsupported browsers still support keyboard scanners and typed barcodes.
+
+## Run locally
+
+1. Install dependencies: `npm install` (or `npm ci`).
+2. Copy `.env.example` to `.env.local` and set your PostgreSQL credentials. Never commit `.env.local`.
+3. Make sure the database has the `products`, `inventory_movements`, `sales` and `sale_items` tables expected by the API routes.
+4. Start the app: `npm run dev`, then open <http://localhost:3000>.
+5. Check <http://localhost:3000/api/db-test> to verify the database connection.
+
+Database schema/seed/setup assets are intentionally kept outside this project and are not committed.
+
+## Scripts
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Development server with Turbopack. |
+| `npm run build` | Production build. |
+| `npm run start` | Serve the production build. |
+| `npm run lint` | ESLint (Next.js core web vitals + TypeScript rules). |
+| `npm run typecheck` | `tsc --noEmit`. |
+| `npm test` | Run the Vitest suite once. |
+| `npm run test:watch` | Run Vitest in watch mode. |
+
+## Deployment
+
+- **CI:** `.github/workflows/ci.yml` installs with `npm ci`, then runs lint, typecheck, 26 tests and a production build on Node 22.
+- **Docker:** `docker build -t stockpilot .` followed by `docker run -p 3000:3000 --env-file .env.local stockpilot`. Provide the database settings at runtime.
+- **Hosted Node platforms:** set the five `DB_*` environment variables in the platform's dashboard and run `npm ci && npm run build`, then `npm start`.
+
+## Security and dependency status
+
+- Next.js and `eslint-config-next` are pinned to **16.4.6**, which fixes the advisories affecting 16.4.0.
+- Vitest 5.1.2 and `@types/node` 22 are used for the test toolchain.
+- `.env.local` is ignored by Git and was never committed.
+- `npm audit` reports **0 vulnerabilities** at the current lockfile.
+
+## Scope note
+
+Product editing is implemented. Database schema/seed/setup files remain outside the project by request. No other requested frontend or project-level feature is incomplete.
+
+## Project walkthrough / possible teacher questions
+
+**What technologies did you use?**  
+Next.js 16 with the App Router, React 19, TypeScript, Tailwind CSS 4, Vitest, `pg` on the server and GitHub Actions for CI.
+
+**How does the frontend communicate with the database?**  
+The browser sends HTTP requests to `/api/...` route handlers. Those handlers use the shared pool in `lib/db.ts` to run parameterised SQL.
+
+**How is a barcode used?**  
+It is stored on the product, used by the dashboard stock-adjustment form, typed or keyboard-scanned into the sales search field, and can also be read from a camera on browsers that support the Barcode Detector API.
+
+**How do you edit a product?**  
+The dashboard Edit button opens a prefilled form and sends `PATCH /api/products`. `PUT /api/products` is also available when a client needs to replace all editable fields. Stock changes still go through `/api/inventory` so they remain auditable.
+
+**How is stock kept safe?**  
+Inventory and checkout routes use transactions and `SELECT ... FOR UPDATE`. The UI also disables cart quantities above available stock, but the server remains authoritative.
+
+**How are reports calculated?**  
+`/reports` loads sales and products through the existing APIs, filters by date range in the browser and aggregates revenue, payment splits, top products and low-stock items in `lib/format.ts`.
+
+**How are receipts printed?**  
+The sales history links to `/receipt/[id]`. The route renders a client receipt view with retry states, and print CSS reduces it to a narrow paper layout and hides navigation/buttons.
+
+**What has not been completed yet?**  
+Nothing within the requested application scope. Database setup assets were intentionally left outside the repository.
