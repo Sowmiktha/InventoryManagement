@@ -13,20 +13,20 @@ StockPilot is an inventory and point-of-sale (POS) app built with Next.js 16 (Ap
 - Inventory dashboard: product list, search, add, **edit**, delete (with confirmation), total product/unit counts and low-stock indicators.
 - Barcode stock adjustments: add or remove stock from the dashboard; every change is shown in the stock movement history.
 - Barcode scanning: keyboard scanners enter into any barcode/search field, plus optional **camera** decoding with ZXing and native **USB/serial (Web Serial)** scanners.
-- Sales screen: product search/barcode scanning, cart quantity controls, cash/UPI/card payment, cash-received and change-due helper, and checkout.
+- Sales screen: product search/barcode scanning, cart quantity controls, cash/UPI/card payment, cash-received and change-due helper, and checkout. After a scan, each cart item has a compact **Details** button that expands order date, customer, ship date, created by and bank account fields.
 - Sales history on the sales page (latest 10) and a full `/sales-history` page with search.
 - Printable receipt page at `/receipt/[id]` with a print button and print stylesheet.
 - Reports & analytics at `/reports`: revenue, sales count, units sold, average sale, payment-method split, top products and low-stock alerts, with a 7/30/90/all-time filter.
 - Shared navigation with a clickable StockPilot brand that returns to the dashboard and reloads it when already there, reusable sales table, reusable confirmation dialog, accessible camera/serial scanners and shared currency/date/report helpers.
 - Idempotent SQL migrations with a migration tracking table and `npm run db:migrate`.
-- 38 unit/component tests (Vitest + React Testing Library), typecheck/lint scripts, CI, Docker, local Git history and a clean `npm audit` report.
+- 39 unit/component tests (Vitest + React Testing Library), typecheck/lint scripts, CI, Docker, local Git history and a clean `npm audit` report.
 
 ## Project structure
 
 | Path | Responsibility |
 | --- | --- |
 | `app/page.tsx` | Inventory dashboard, product add/edit form, delete confirmation, stock adjustment and movement history. |
-| `app/sales/page.tsx` | POS screen: search/scan, cart, payment, checkout and recent sales. |
+| `app/sales/page.tsx` | POS screen: search/scan, cart with expandable order details, payment, checkout and recent sales. |
 | `app/sales-history/page.tsx` | Searchable full sales history. |
 | `app/reports/page.tsx` | Reports and analytics computed from sales and products. |
 | `app/receipt/[id]/page.tsx` | Receipt route with a suspense boundary around the client receipt view. |
@@ -40,7 +40,8 @@ StockPilot is an inventory and point-of-sale (POS) app built with Next.js 16 (Ap
 | `lib/db.ts` | Shared PostgreSQL pool built from environment variables. |
 | `lib/format.ts` | Currency/date helpers, sales normalisation and report aggregation. |
 | `lib/browser.ts` | Small browser helper used by the StockPilot brand to reload the dashboard. |
-| `components/BarcodeScanner.tsx` | Camera barcode scanner using the browser Barcode Detector API. |
+| `components/BarcodeScanner.tsx` | ZXing-based camera barcode scanner with automatic stream cleanup. |
+| `components/OrderDetailsFields.tsx` | Collapsible order-date, customer, ship-date, created-by and bank-account form fields. |
 | `components/SerialBarcodeScanner.tsx` | Web Serial scanner for USB/RS-232 barcode devices that expose a serial port. |
 | `lib/serialBarcode.ts` | Serial scan line parser for CR/LF-terminated and unterminated barcodes. |
 | `components/SiteHeader.tsx` | Shared navigation with active-route state. |
@@ -49,7 +50,7 @@ StockPilot is an inventory and point-of-sale (POS) app built with Next.js 16 (Ap
 | `components/ReceiptView.tsx` | Client receipt loader with retry, missing and invalid-ID states. |
 | `components/ConfirmDialog.tsx` | Accessible confirmation dialog. |
 | `components/PrintButton.tsx` | `window.print()` trigger for receipts. |
-| `tests/` | 10 files / 38 Vitest tests covering helpers and interactive components. |
+| `tests/` | 10 files / 39 Vitest tests covering helpers and interactive components. |
 | `db/migrations/` | Versioned SQL schema migrations applied by the migration script. |
 | `scripts/migrate.mjs` | Idempotent migration runner with an advisory lock and `schema_migrations` tracking table. |
 | `.github/workflows/ci.yml` | Lint, typecheck, test and build on push/pull request. |
@@ -61,7 +62,7 @@ Pages under `app/` are Client Components where interactivity is needed (`"use cl
 
 Both sales endpoints return slightly different shapes (`/api/sales` uses camelCase, `/api/sales-history` uses snake_case). `lib/format.ts` normalises them into one `Sale` type, so the shared sales table and reports work with either endpoint.
 
-Checkout sends only product IDs, quantities and the payment method. The API reads current prices and stock, saves a snapshot of each sold item, deducts stock and commits everything in one transaction. The cash-received field is a UI aid; the authoritative total always comes from the server.
+Checkout sends product IDs, quantities, the payment method and the optional order details. The API reads current prices and stock, saves a snapshot of each sold item, deducts stock, stores the order details and commits everything in one transaction. The cash-received field is a UI aid; the authoritative total always comes from the server.
 
 Product editing uses `PATCH /api/products` for partial updates and `PUT /api/products` for full replacement of editable details. Both validate the product ID and fields, preserve `is_active`, and return `409` when a barcode belongs to another product. Stock quantity is changed through `/api/inventory` so every movement stays recorded.
 
@@ -94,7 +95,7 @@ Migrations are versioned in `db/migrations/` and safe to rerun. Sample seed data
 
 ## Deployment
 
-- **CI:** `.github/workflows/ci.yml` installs with `npm ci`, then runs lint, typecheck, 38 tests and a production build on Node 22.
+- **CI:** `.github/workflows/ci.yml` installs with `npm ci`, then runs lint, typecheck, 39 tests and a production build on Node 22.
 - **Docker:** `docker build -t stockpilot .` followed by `docker run -p 3000:3000 --env-file .env.local stockpilot`. Provide the database settings at runtime and apply migrations with `docker run --rm --env-file .env.local stockpilot npm run db:migrate` before first use.
 - **Hosted Node platforms:** set the five `DB_*` environment variables in the platform's dashboard, run `npm ci && npm run db:migrate && npm run build`, then `npm start`.
 

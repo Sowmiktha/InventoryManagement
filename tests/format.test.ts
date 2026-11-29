@@ -12,6 +12,11 @@ const camelCaseSales = [
     totalAmount: 250,
     paymentMethod: "UPI",
     createdAt: "2026-11-25T10:00:00.000Z",
+    orderDate: "2026-11-24T10:00:00.000Z",
+    customer: "Meera",
+    shipDate: "2026-11-26",
+    createdBy: "Anita",
+    bankAccount: "SBI ****9876",
     items: [
       {
         productName: "Keyboard",
@@ -35,6 +40,11 @@ const snakeCaseSales = [
     total_amount: "120",
     payment_method: "CASH",
     created_at: "2026-11-26T10:00:00.000Z",
+    order_date: "2026-11-25T10:00:00.000Z",
+    customer: "Kiran",
+    ship_date: "2026-11-27",
+    created_by: "Ravi",
+    bank_account: "ICICI ****4321",
     items: [
       {
         productName: "Mouse",
@@ -62,6 +72,11 @@ describe("normalizeSales", () => {
     expect(sale.paymentMethod).toBe("UPI");
     expect(sale.items).toHaveLength(2);
     expect(sale.items[0].productName).toBe("Keyboard");
+    expect(sale.orderDate).toBe("2026-11-24T10:00:00.000Z");
+    expect(sale.customer).toBe("Meera");
+    expect(sale.shipDate).toBe("2026-11-26");
+    expect(sale.createdBy).toBe("Anita");
+    expect(sale.bankAccount).toBe("SBI ****9876");
   });
 
   it("normalises snake_case sales from /api/sales-history", () => {
@@ -70,6 +85,11 @@ describe("normalizeSales", () => {
     expect(sale.id).toBe(1);
     expect(sale.totalAmount).toBe(120);
     expect(sale.paymentMethod).toBe("CASH");
+    expect(sale.orderDate).toBe("2026-11-25T10:00:00.000Z");
+    expect(sale.customer).toBe("Kiran");
+    expect(sale.shipDate).toBe("2026-11-27");
+    expect(sale.createdBy).toBe("Ravi");
+    expect(sale.bankAccount).toBe("ICICI ****4321");
     expect(sale.items[0]).toEqual({
       productName: "Mouse",
       quantity: 2,

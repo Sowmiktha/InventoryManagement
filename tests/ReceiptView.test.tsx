@@ -14,6 +14,11 @@ const salePayload = [
     total_amount: "250",
     payment_method: "UPI",
     created_at: "2026-11-25T10:00:00.000Z",
+    order_date: "2026-11-24T10:00:00.000Z",
+    customer: "Meera",
+    ship_date: "2026-11-26",
+    created_by: "Anita",
+    bank_account: "SBI ****9876",
     items: [
       {
         product_name: "Keyboard",
@@ -52,6 +57,18 @@ describe("ReceiptView", () => {
     expect(screen.getByRole("button", { name: "Print receipt" })).toBeDefined();
     expect(screen.getByText(/₹250\.00/)).toBeDefined();
     expect(screen.getByText("Keyboard")).toBeDefined();
+    expect(
+      screen.getByText((content, element) =>
+        element?.tagName === "P" &&
+        element.textContent?.includes("Bank account:") === true
+      ).textContent
+    ).toContain("SBI ****9876");
+    expect(
+      screen.getByText((content, element) =>
+        element?.tagName === "P" &&
+        element.textContent?.includes("Customer:") === true
+      ).textContent
+    ).toContain("Meera");
   });
 
   it("shows a not-found message when the sale is missing", async () => {

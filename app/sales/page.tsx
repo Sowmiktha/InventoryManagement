@@ -3,6 +3,9 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import BarcodeScanner from "@/components/BarcodeScanner";
+import OrderDetailsFields, {
+  type OrderDetails,
+} from "@/components/OrderDetailsFields";
 import SerialBarcodeScanner from "@/components/SerialBarcodeScanner";
 import SalesHistoryTable from "@/components/SalesHistoryTable";
 import {
@@ -38,6 +41,32 @@ async function fetchSales(): Promise<Sale[]> {
   return normalizeSales(await response.json());
 }
 
+function makeDefaultOrderDetails(): OrderDetails {
+  const now = new Date();
+  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
+  const stamp = local.toISOString().slice(0, 16);
+
+  return {
+    orderDate: stamp,
+    customer: "",
+    shipDate: stamp.slice(0, 10),
+    createdBy: "StockPilot",
+    bankAccount: "",
+  };
+}
+
+function orderDetailsForSubmit(details: OrderDetails) {
+  const parsedDate = details.orderDate ? new Date(details.orderDate) : null;
+
+  return {
+    ...details,
+    orderDate:
+      parsedDate && !Number.isNaN(parsedDate.getTime())
+        ? parsedDate.toISOString()
+        : "",
+  };
+}
+
 export default function SalesPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [sales, setSales] = useState<Sale[]>([]);
@@ -54,6 +83,14 @@ export default function SalesPage() {
   const [message, setMessage] = useState("");
   const [completedSaleId, setCompletedSaleId] = useState<number | null>(null);
   const [quantityDrafts, setQuantityDrafts] = useState<Record<number, string>>({});
+  const [orderDetails, setOrderDetails] = useState<OrderDetails>({
+    orderDate: "",
+    customer: "",
+    shipDate: "",
+    createdBy: "",
+    bankAccount: "",
+  });
+  const [expandedCartItemId, setExpandedCartItemId] = useState<number | null>(null);
 
   const loadProducts = useCallback(async () => {
     try {
@@ -135,19 +172,32 @@ export default function SalesPage() {
     (!Number.isFinite(cashAmount) || cashAmount < total);
   const changeDue = Math.max(0, cashAmount - total);
 
-  function addToCart(product: Product) {
+  function fillDefaultOrderDetails() {
+    setOrderDetails((current) =>
+      current.orderDate ||
+      current.customer ||
+      current.shipDate ||
+      current.createdBy ||
+      current.bankAccount
+        ? current
+        : makeDefaultOrderDetails()
+    );
+  }
+
+  function addToCart(product: Product): boolean {
     setError("");
     setMessage("");
+    fillDefaultOrderDetails();
 
     if (product.quantity < 1) {
       setError(`${product.name} is out of stock.`);
-      return;
+      return false;
     }
 
     const existing = cart.find((item) => item.product.id === product.id);
     if (existing && existing.quantity >= product.quantity) {
       setError(`Only ${product.quantity} of ${product.name} are in stock.`);
-      return;
+      return false;
     }
 
     setCart((currentCart) => {
@@ -166,6 +216,7 @@ export default function SalesPage() {
       return [...currentCart, { product, quantity: 1 }];
     });
     setSearch("");
+    return true;
   }
 
   function addBarcodeToCart(rawBarcode: string) {
@@ -179,7 +230,9 @@ export default function SalesPage() {
       return;
     }
 
-    addToCart(product);
+    if (addToCart(product)) {
+      setExpandedCartItemId(product.id);
+    }
   }
 
   function addScannedProduct(event: FormEvent<HTMLFormElement>) {
@@ -228,6 +281,9 @@ export default function SalesPage() {
       delete next[productId];
       return next;
     });
+    setExpandedCartItemId((current) =>
+      current === productId ? null : current
+    );
   }
 
   async function completeSale() {
@@ -252,6 +308,7 @@ export default function SalesPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           paymentMethod,
+          ...orderDetailsForSubmit(orderDetails),
           items: cart.map(({ product, quantity }) => ({
             productId: product.id,
             quantity,
@@ -267,6 +324,8 @@ export default function SalesPage() {
       setCart([]);
       setQuantityDrafts({});
       setCashReceived("");
+      setExpandedCartItemId(null);
+      setOrderDetails(makeDefaultOrderDetails());
       setCompletedSaleId(data.sale.id);
       setMessage(`Sale #${data.sale.id} completed successfully.`);
       await Promise.all([loadProducts(), loadSales()]);
@@ -418,15 +477,33 @@ export default function SalesPage() {
                           {formatCurrency(product.price)} each
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => removeFromCart(product.id)}
-                        disabled={saving}
-                        className="shrink-0 text-sm font-medium text-red-600 hover:text-red-700 disabled:opacity-40"
-                        aria-label={`Remove ${product.name} from sale`}
-                      >
-                        Remove
-                      </button>
+                      <div className="flex shrink-0 items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedCartItemId((current) =>
+                              current === product.id ? null : product.id
+                            )
+                          }
+                          disabled={saving}
+                          aria-expanded={expandedCartItemId === product.id}
+                          aria-label={`Order details for ${product.name}`}
+                          className="rounded-lg border border-indigo-200 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50 disabled:opacity-40"
+                        >
+                          {expandedCartItemId === product.id
+                            ? "Hide details"
+                            : "Details"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeFromCart(product.id)}
+                          disabled={saving}
+                          className="text-sm font-medium text-red-600 hover:text-red-700 disabled:opacity-40"
+                          aria-label={`Remove ${product.name} from sale`}
+                        >
+                          Remove
+                        </button>
+                      </div>
                     </div>
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-2">
@@ -467,6 +544,24 @@ export default function SalesPage() {
                         {formatCurrency(product.price * quantity)}
                       </span>
                     </div>
+
+                    {expandedCartItemId === product.id && (
+                      <div className="mt-3">
+                        <p className="mb-2 text-xs text-slate-500">
+                          These details apply to the whole sale.
+                        </p>
+                        <OrderDetailsFields
+                          idPrefix={`sale-${product.id}`}
+                          value={orderDetails}
+                          onChange={(field, value) =>
+                            setOrderDetails((current) => ({
+                              ...current,
+                              [field]: value,
+                            }))
+                          }
+                        />
+                      </div>
+                    )}
                   </div>
                 );
               })}

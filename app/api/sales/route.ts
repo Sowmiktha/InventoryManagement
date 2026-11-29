@@ -17,6 +17,61 @@ class CheckoutError extends Error {
   }
 }
 
+function optionalText(
+  value: unknown,
+  label: string,
+  maxLength = 150
+): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") {
+    throw new CheckoutError(`Please enter a valid ${label}`, 400);
+  }
+
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > maxLength) {
+    throw new CheckoutError(`${label} is too long`, 400);
+  }
+  return trimmed;
+}
+
+function optionalTimestamp(value: unknown, label: string): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") {
+    throw new CheckoutError(`Please enter a valid ${label}`, 400);
+  }
+
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+
+  const date = new Date(trimmed);
+  if (Number.isNaN(date.getTime())) {
+    throw new CheckoutError(`Please enter a valid ${label}`, 400);
+  }
+  return date.toISOString();
+}
+
+function optionalDate(value: unknown, label: string): string | null {
+  const text = optionalText(value, label, 10);
+  if (!text) return null;
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    throw new CheckoutError(`Please enter a valid ${label}`, 400);
+  }
+
+  const [year, month, day] = text.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    throw new CheckoutError(`Please enter a valid ${label}`, 400);
+  }
+
+  return text;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -25,7 +80,16 @@ export async function GET() {
   try {
     const result = await pool.query(`
       WITH recent_sales AS (
-        SELECT id, total_amount, payment_method, created_at
+        SELECT
+          id,
+          total_amount,
+          payment_method,
+          created_at,
+          order_date,
+          customer,
+          ship_date,
+          created_by,
+          bank_account
         FROM sales
         ORDER BY created_at DESC NULLS LAST, id DESC
         LIMIT 50
@@ -35,6 +99,11 @@ export async function GET() {
         s.total_amount AS "totalAmount",
         s.payment_method AS "paymentMethod",
         s.created_at AS "createdAt",
+        s.order_date AS "orderDate",
+        s.customer,
+        s.ship_date::text AS "shipDate",
+        s.created_by AS "createdBy",
+        s.bank_account AS "bankAccount",
         si.product_name AS "productName",
         si.quantity,
         si.price_at_sale AS "priceAtSale",
@@ -49,6 +118,11 @@ export async function GET() {
       totalAmount: number;
       paymentMethod: PaymentMethod;
       createdAt: Date | null;
+      orderDate: Date | null;
+      customer: string | null;
+      shipDate: string | null;
+      createdBy: string | null;
+      bankAccount: string | null;
       items: {
         productName: string;
         quantity: number;
@@ -69,6 +143,11 @@ export async function GET() {
           totalAmount: Number(row.totalAmount),
           paymentMethod: row.paymentMethod,
           createdAt: row.createdAt,
+          orderDate: row.orderDate,
+          customer: row.customer,
+          shipDate: row.shipDate,
+          createdBy: row.createdBy,
+          bankAccount: row.bankAccount,
           items: [],
         };
         salesById.set(sale.id, sale);
@@ -160,8 +239,19 @@ export async function POST(request: Request) {
 
   let client: PoolClient | null = null;
   let transactionStarted = false;
+  let orderDate: string | null = null;
+  let customer: string | null = null;
+  let shipDate: string | null = null;
+  let createdBy: string | null = null;
+  let bankAccount: string | null = null;
 
   try {
+    orderDate = optionalTimestamp(body.orderDate, "order date");
+    customer = optionalText(body.customer, "customer");
+    shipDate = optionalDate(body.shipDate, "ship date");
+    createdBy = optionalText(body.createdBy, "created by");
+    bankAccount = optionalText(body.bankAccount, "bank account");
+
     client = await pool.connect();
     await client.query("BEGIN");
     transactionStarted = true;
@@ -209,11 +299,24 @@ export async function POST(request: Request) {
     const saleResult = await client.query<{
       id: number;
       createdAt: Date | null;
+      orderDate: Date | null;
+      customer: string | null;
+      shipDate: string | null;
+      createdBy: string | null;
+      bankAccount: string | null;
     }>(
-      `INSERT INTO sales (total_amount, payment_method)
-       VALUES (0, $1)
-       RETURNING id, created_at AS "createdAt"`,
-      [paymentMethod]
+      `INSERT INTO sales
+         (total_amount, payment_method, order_date, customer, ship_date, created_by, bank_account)
+       VALUES (0, $1, $2, $3, $4, $5, $6)
+       RETURNING
+         id,
+         created_at AS "createdAt",
+         order_date AS "orderDate",
+         customer,
+         ship_date AS "shipDate",
+         created_by AS "createdBy",
+         bank_account AS "bankAccount"`,
+      [paymentMethod, orderDate, customer, shipDate, createdBy, bankAccount]
     );
     const sale = {
       ...saleResult.rows[0],
@@ -296,6 +399,11 @@ VALUES ($1, $2, $3, $4::integer, $5::numeric, ($5::numeric * $4::integer))
           totalAmount: Number(totalAmount),
           paymentMethod,
           createdAt: sale.createdAt,
+          orderDate: sale.orderDate,
+          customer: sale.customer,
+          shipDate: sale.shipDate,
+          createdBy: sale.createdBy,
+          bankAccount: sale.bankAccount,
           items: saleItems,
         },
       },

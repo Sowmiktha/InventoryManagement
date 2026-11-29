@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import PrintButton from "@/components/PrintButton";
 import {
   formatCurrency,
+  formatDate,
   formatDateTime,
   normalizeSales,
   type Sale,
@@ -77,6 +78,14 @@ function ReceiptDocument({ sale }: { sale: Sale }) {
         <p>
           <strong>Payment:</strong> {sale.paymentMethod}
         </p>
+
+        <div className="mt-4 grid gap-1 text-sm">
+          <p><strong>Order date:</strong> {formatDateTime(sale.orderDate)}</p>
+          <p><strong>Customer:</strong> {sale.customer || "—"}</p>
+          <p><strong>Ship date:</strong> {formatDate(sale.shipDate)}</p>
+          <p><strong>Created by:</strong> {sale.createdBy || "—"}</p>
+          <p><strong>Bank account:</strong> {sale.bankAccount || "—"}</p>
+        </div>
 
         <table className="mt-6 w-full table-fixed text-sm">
           <colgroup>

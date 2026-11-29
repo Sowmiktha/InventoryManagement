@@ -12,6 +12,11 @@ export type Sale = {
   totalAmount: number;
   paymentMethod: PaymentMethod;
   createdAt: string | null;
+  orderDate: string | null;
+  customer: string | null;
+  shipDate: string | null;
+  createdBy: string | null;
+  bankAccount: string | null;
   items: SaleItem[];
 };
 
@@ -32,6 +37,15 @@ export function formatDateTime(value: string | null): string {
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("en-IN");
 }
 
+export function formatDate(value: string | null): string {
+  if (!value) return "—";
+
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? new Date(`${value}T00:00:00`)
+    : new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleDateString("en-IN");
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -45,6 +59,10 @@ function toText(value: unknown): string {
   if (typeof value === "string") return value;
   if (typeof value === "number") return String(value);
   return "";
+}
+
+function toNullableText(value: unknown): string | null {
+  return toText(value).trim() || null;
 }
 
 /**
@@ -92,11 +110,28 @@ export function normalizeSales(input: unknown): Sale[] {
     const createdValue = value.createdAt ?? value.created_at;
     const createdAt = toText(createdValue) || null;
 
+    const orderDate = toNullableText(value.orderDate ?? value.order_date);
+    const customer = toNullableText(value.customer);
+    const shipDate = toNullableText(value.shipDate ?? value.ship_date);
+    const createdBy = toNullableText(value.createdBy ?? value.created_by);
+    const bankAccount = toNullableText(value.bankAccount ?? value.bank_account);
+
     const totalAmount =
       toNumber(value.totalAmount ?? value.total_amount) ||
       items.reduce((sum, item) => sum + item.subtotal, 0);
 
-    sales.push({ id, totalAmount, paymentMethod, createdAt, items });
+    sales.push({
+      id,
+      totalAmount,
+      paymentMethod,
+      createdAt,
+      orderDate,
+      customer,
+      shipDate,
+      createdBy,
+      bankAccount,
+      items,
+    });
   }
 
   return sales;

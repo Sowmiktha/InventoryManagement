@@ -10,6 +10,11 @@ export async function GET() {
         s.total_amount,
         s.payment_method,
         s.created_at,
+        s.order_date,
+        s.customer,
+        s.ship_date::text AS ship_date,
+        s.created_by,
+        s.bank_account,
         COALESCE(
           json_agg(
             json_build_object(
@@ -24,7 +29,9 @@ export async function GET() {
       FROM sales s
       LEFT JOIN sale_items si ON s.id = si.sale_id
       GROUP BY s.id, s.total_amount,
-               s.payment_method, s.created_at
+               s.payment_method, s.created_at,
+               s.order_date, s.customer, s.ship_date,
+               s.created_by, s.bank_account
       ORDER BY s.created_at DESC, s.id DESC
     `);
 
