@@ -18,7 +18,7 @@ StockPilot is an inventory and point-of-sale (POS) app built with Next.js 16 (Ap
 - Printable receipt page at `/receipt/[id]` with a print button and print stylesheet.
 - Reports & analytics at `/reports`: revenue, sales count, units sold, average sale, payment-method split, top products and low-stock alerts, with a 7/30/90/all-time filter.
 - Shared navigation, reusable sales table, reusable confirmation dialog, accessible camera/serial scanners and shared currency/date/report helpers.
-- Idempotent SQL migrations with a checksum-style tracking table and `npm run db:migrate`.
+- Idempotent SQL migrations with a migration tracking table and `npm run db:migrate`.
 - 35 unit/component tests (Vitest + React Testing Library), typecheck/lint scripts, CI, Docker, local Git history and a clean `npm audit` report.
 
 ## Project structure
