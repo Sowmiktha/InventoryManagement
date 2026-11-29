@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import BarcodeScanner from "@/components/BarcodeScanner";
+import SerialBarcodeScanner from "@/components/SerialBarcodeScanner";
 import SalesHistoryTable from "@/components/SalesHistoryTable";
 import {
   formatCurrency,
@@ -314,7 +315,7 @@ export default function SalesPage() {
         <section className="rounded-2xl border bg-white p-5 shadow-sm">
           <h2 className="text-xl font-bold">Find products</h2>
           <p className="mb-4 mt-1 text-sm text-slate-500">
-            Use a keyboard barcode scanner, or scan with your camera where supported.
+            Use a keyboard scanner, a USB/serial scanner, or your camera where supported.
           </p>
 
           {productError && (
@@ -352,6 +353,10 @@ export default function SalesPage() {
 
           <BarcodeScanner
             buttonLabel="Scan sale barcode"
+            onDetected={(value) => addBarcodeToCart(value)}
+          />
+          <SerialBarcodeScanner
+            buttonLabel="Connect serial sale scanner"
             onDetected={(value) => addBarcodeToCart(value)}
           />
 

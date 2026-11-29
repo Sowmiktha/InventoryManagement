@@ -6,19 +6,20 @@ StockPilot is an inventory and point-of-sale (POS) app built with Next.js 16 (Ap
 
 - Node.js **22.12+** (CI and Docker use Node 22).
 - PostgreSQL configured through `.env.local`.
-- A browser with camera access for camera barcode scanning. Keyboard barcode scanners and manual entry work everywhere.
+- A browser with camera access for camera barcode scanning. Chrome or Edge on HTTPS/localhost is needed for USB/serial barcode scanners. Keyboard barcode scanners and manual entry work everywhere.
 
 ## What is implemented
 
 - Inventory dashboard: product list, search, add, **edit**, delete (with confirmation), total product/unit counts and low-stock indicators.
 - Barcode stock adjustments: add or remove stock from the dashboard; every change is shown in the stock movement history.
-- Barcode scanning: keyboard scanners enter into any barcode/search field, plus an optional **camera scanner** on supported browsers.
+- Barcode scanning: keyboard scanners enter into any barcode/search field, plus optional **camera** and native **USB/serial (Web Serial)** scanners.
 - Sales screen: product search/barcode scanning, cart quantity controls, cash/UPI/card payment, cash-received and change-due helper, and checkout.
 - Sales history on the sales page (latest 10) and a full `/sales-history` page with search.
 - Printable receipt page at `/receipt/[id]` with a print button and print stylesheet.
 - Reports & analytics at `/reports`: revenue, sales count, units sold, average sale, payment-method split, top products and low-stock alerts, with a 7/30/90/all-time filter.
-- Shared navigation, reusable sales table, reusable confirmation dialog, accessible camera scanner and shared currency/date/report helpers.
-- 26 unit/component tests (Vitest + React Testing Library), typecheck/lint scripts, CI, Docker, local Git history and a clean `npm audit` report.
+- Shared navigation, reusable sales table, reusable confirmation dialog, accessible camera/serial scanners and shared currency/date/report helpers.
+- Idempotent SQL migrations with a checksum-style tracking table and `npm run db:migrate`.
+- 35 unit/component tests (Vitest + React Testing Library), typecheck/lint scripts, CI, Docker, local Git history and a clean `npm audit` report.
 
 ## Project structure
 
@@ -39,13 +40,17 @@ StockPilot is an inventory and point-of-sale (POS) app built with Next.js 16 (Ap
 | `lib/db.ts` | Shared PostgreSQL pool built from environment variables. |
 | `lib/format.ts` | Currency/date helpers, sales normalisation and report aggregation. |
 | `components/BarcodeScanner.tsx` | Camera barcode scanner using the browser Barcode Detector API. |
+| `components/SerialBarcodeScanner.tsx` | Web Serial scanner for USB/RS-232 barcode devices that expose a serial port. |
+| `lib/serialBarcode.ts` | Serial scan line parser for CR/LF-terminated and unterminated barcodes. |
 | `components/SiteHeader.tsx` | Shared navigation with active-route state. |
 | `components/SalesHistoryTable.tsx` | Reusable sales table with receipt links and retry state. |
 | `components/StockAdjustmentForm.tsx` | Barcode-based ADD/REMOVE form. |
 | `components/ReceiptView.tsx` | Client receipt loader with retry, missing and invalid-ID states. |
 | `components/ConfirmDialog.tsx` | Accessible confirmation dialog. |
 | `components/PrintButton.tsx` | `window.print()` trigger for receipts. |
-| `tests/` | 7 files / 26 Vitest tests covering helpers and interactive components. |
+| `tests/` | 10 files / 35 Vitest tests covering helpers and interactive components. |
+| `db/migrations/` | Versioned SQL schema migrations applied by the migration script. |
+| `scripts/migrate.mjs` | Idempotent migration runner with an advisory lock and `schema_migrations` tracking table. |
 | `.github/workflows/ci.yml` | Lint, typecheck, test and build on push/pull request. |
 | `Dockerfile`, `.dockerignore` | Production container build on Node 22. |
 
@@ -59,17 +64,19 @@ Checkout sends only product IDs, quantities and the payment method. The API read
 
 Product editing uses `PATCH /api/products` for partial updates and `PUT /api/products` for full replacement of editable details. Both validate the product ID and fields, preserve `is_active`, and return `409` when a barcode belongs to another product. Stock quantity is changed through `/api/inventory` so every movement stays recorded.
 
-Camera scanning uses `BarcodeDetector` where available and requests the rear camera on HTTPS/localhost. The scanner releases the camera automatically after a successful scan, when stopped manually, or when the component unmounts. Unsupported browsers still support keyboard scanners and typed barcodes.
+Camera scanning uses `BarcodeDetector` where available and requests the rear camera on HTTPS/localhost. The scanner releases the camera automatically after a successful scan, when stopped manually, or when the component unmounts.
+
+USB/RS-232 scanners that present as a serial port are read with the Web Serial API in Chrome or Edge on HTTPS/localhost. The user picks the device and baud rate (default 9600), then connected scans stay active for multiple reads. `\r`, `\n` and `\r\n` terminate a scan; a short idle timeout also flushes devices that omit a terminator. Ports and reader locks are released on disconnect, unmount or error. Unsupported browsers still support keyboard scanners and typed barcodes.
 
 ## Run locally
 
 1. Install dependencies: `npm install` (or `npm ci`).
 2. Copy `.env.example` to `.env.local` and set your PostgreSQL credentials. Never commit `.env.local`.
-3. Make sure the database has the `products`, `inventory_movements`, `sales` and `sale_items` tables expected by the API routes.
+3. Apply the schema migrations: `npm run db:migrate`. This creates `products`, `inventory_movements`, `sales`, `sale_items` and the migration tracking table if they do not exist.
 4. Start the app: `npm run dev`, then open <http://localhost:3000>.
 5. Check <http://localhost:3000/api/db-test> to verify the database connection.
 
-Database schema/seed/setup assets are intentionally kept outside this project and are not committed.
+Migrations are versioned in `db/migrations/` and safe to rerun. Sample seed data is not bundled; create products through the dashboard or API.
 
 ## Scripts
 
@@ -80,14 +87,15 @@ Database schema/seed/setup assets are intentionally kept outside this project an
 | `npm run start` | Serve the production build. |
 | `npm run lint` | ESLint (Next.js core web vitals + TypeScript rules). |
 | `npm run typecheck` | `tsc --noEmit`. |
+| `npm run db:migrate` | Apply pending SQL migrations to the configured PostgreSQL database. |
 | `npm test` | Run the Vitest suite once. |
 | `npm run test:watch` | Run Vitest in watch mode. |
 
 ## Deployment
 
-- **CI:** `.github/workflows/ci.yml` installs with `npm ci`, then runs lint, typecheck, 26 tests and a production build on Node 22.
-- **Docker:** `docker build -t stockpilot .` followed by `docker run -p 3000:3000 --env-file .env.local stockpilot`. Provide the database settings at runtime.
-- **Hosted Node platforms:** set the five `DB_*` environment variables in the platform's dashboard and run `npm ci && npm run build`, then `npm start`.
+- **CI:** `.github/workflows/ci.yml` installs with `npm ci`, then runs lint, typecheck, 35 tests and a production build on Node 22.
+- **Docker:** `docker build -t stockpilot .` followed by `docker run -p 3000:3000 --env-file .env.local stockpilot`. Provide the database settings at runtime and apply migrations with `docker run --rm --env-file .env.local stockpilot npm run db:migrate` before first use.
+- **Hosted Node platforms:** set the five `DB_*` environment variables in the platform's dashboard, run `npm ci && npm run db:migrate && npm run build`, then `npm start`.
 
 ## Security and dependency status
 
@@ -98,7 +106,7 @@ Database schema/seed/setup assets are intentionally kept outside this project an
 
 ## Scope note
 
-Product editing is implemented. Database schema/seed/setup files remain outside the project by request. No other requested frontend or project-level feature is incomplete.
+Product editing, camera and USB/serial barcode scanning, and automated database migrations are implemented. Sample seed data remains outside the repository; products can be created through the UI or API. No other requested frontend or project-level feature is incomplete.
 
 ## Project walkthrough / possible teacher questions
 
@@ -109,7 +117,7 @@ Next.js 16 with the App Router, React 19, TypeScript, Tailwind CSS 4, Vitest, `p
 The browser sends HTTP requests to `/api/...` route handlers. Those handlers use the shared pool in `lib/db.ts` to run parameterised SQL.
 
 **How is a barcode used?**  
-It is stored on the product, used by the dashboard stock-adjustment form, typed or keyboard-scanned into the sales search field, and can also be read from a camera on browsers that support the Barcode Detector API.
+It is stored on the product, used by the dashboard stock-adjustment form, typed or keyboard-scanned into the sales search field, read from a camera with the Barcode Detector API, or read directly from a USB/RS-232 scanner through Web Serial.
 
 **How do you edit a product?**  
 The dashboard Edit button opens a prefilled form and sends `PATCH /api/products`. `PUT /api/products` is also available when a client needs to replace all editable fields. Stock changes still go through `/api/inventory` so they remain auditable.
@@ -124,4 +132,4 @@ Inventory and checkout routes use transactions and `SELECT ... FOR UPDATE`. The 
 The sales history links to `/receipt/[id]`. The route renders a client receipt view with retry states, and print CSS reduces it to a narrow paper layout and hides navigation/buttons.
 
 **What has not been completed yet?**  
-Nothing within the requested application scope. Database setup assets were intentionally left outside the repository.
+Nothing within the requested application scope. Database migrations are included; only optional sample seed data is left out.

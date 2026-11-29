@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import BarcodeScanner from "@/components/BarcodeScanner";
+import SerialBarcodeScanner from "@/components/SerialBarcodeScanner";
 
 type ProductOption = {
   id: number;
@@ -102,6 +103,13 @@ export default function StockAdjustmentForm({
         )}
         <BarcodeScanner
           buttonLabel="Scan stock barcode"
+          onDetected={(value) => {
+            setBarcode(value);
+            setError("");
+          }}
+        />
+        <SerialBarcodeScanner
+          buttonLabel="Connect serial stock scanner"
           onDetected={(value) => {
             setBarcode(value);
             setError("");
