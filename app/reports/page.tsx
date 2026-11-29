@@ -1,6 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import LowStockPanel from "@/components/LowStockPanel";
+import ProfitLossChart from "@/components/ProfitLossChart";
+import RequireAuth from "@/components/RequireAuth";
 import {
   buildReport,
   filterSalesByRange,
@@ -10,16 +13,6 @@ import {
   type Sale,
 } from "@/lib/format";
 
-type Product = {
-  id: number;
-  name: string;
-  category: string;
-  quantity: number;
-  minimumStock: number;
-  price: number;
-  barcode: string | null;
-};
-
 const ranges: { label: string; value: ReportRange }[] = [
   { label: "Last 7 days", value: 7 },
   { label: "Last 30 days", value: 30 },
@@ -27,27 +20,22 @@ const ranges: { label: string; value: ReportRange }[] = [
   { label: "All time", value: 0 },
 ];
 
-async function fetchReportData(): Promise<{ sales: Sale[]; products: Product[] }> {
-  const [salesResponse, productsResponse] = await Promise.all([
-    fetch("/api/sales-history"),
-    fetch("/api/products"),
-  ]);
-
-  if (!salesResponse.ok || !productsResponse.ok) {
-    throw new Error("Could not load report data.");
-  }
-
-  const [salesData, productsData] = await Promise.all([
-    salesResponse.json(),
-    productsResponse.json(),
-  ]);
-
-  return { sales: normalizeSales(salesData), products: productsData };
+async function fetchSales(): Promise<Sale[]> {
+  const response = await fetch("/api/sales-history");
+  if (!response.ok) throw new Error("Could not load report data.");
+  return normalizeSales(await response.json());
 }
 
 export default function ReportsPage() {
+  return (
+    <RequireAuth permission="reports:read">
+      <ReportsContent />
+    </RequireAuth>
+  );
+}
+
+function ReportsContent() {
   const [sales, setSales] = useState<Sale[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
   const [range, setRange] = useState<ReportRange>(30);
   const [now, setNow] = useState<Date | null>(null);
   const [loading, setLoading] = useState(true);
@@ -55,9 +43,7 @@ export default function ReportsPage() {
 
   const loadData = useCallback(async () => {
     try {
-      const data = await fetchReportData();
-      setSales(data.sales);
-      setProducts(data.products);
+      setSales(await fetchSales());
     } catch (loadError) {
       console.error(loadError);
       setError("Could not load reports. Please try again.");
@@ -74,35 +60,17 @@ export default function ReportsPage() {
   }, [loadData]);
 
   useEffect(() => {
-    void (async () => {
-      try {
-        const data = await fetchReportData();
-        setSales(data.sales);
-        setProducts(data.products);
-      } catch (loadError) {
-        console.error(loadError);
-        setError("Could not load reports. Please try again.");
-      } finally {
-        setNow(new Date());
-        setLoading(false);
-      }
-    })();
-  }, []);
+    queueMicrotask(() => {
+      void loadData();
+    });
+  }, [loadData]);
 
   const report = useMemo(
     () =>
       now
-        ? buildReport(filterSalesByRange(sales, range, now))
-        : buildReport([]),
+        ? buildReport(filterSalesByRange(sales, range, now), range, now)
+        : buildReport([], range),
     [sales, range, now]
-  );
-
-  const lowStock = useMemo(
-    () =>
-      products
-        .filter((product) => product.quantity <= product.minimumStock)
-        .sort((a, b) => a.quantity - b.quantity),
-    [products]
   );
 
   const maxPaymentTotal = Math.max(
@@ -172,6 +140,46 @@ export default function ReportsPage() {
             <StatCard label="Average sale" value={formatCurrency(report.averageSale)} />
           </section>
 
+          <section className="rounded-2xl border bg-white p-5 shadow-sm" aria-label="Profit and loss">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-xl font-bold">Profit &amp; loss</h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  Tax-exclusive sales minus the cost price recorded at the time of sale.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 text-sm">
+                <span className="rounded-lg bg-slate-100 px-3 py-1.5">
+                  Net sales: {formatCurrency(report.netRevenue)}
+                </span>
+                <span className="rounded-lg bg-slate-100 px-3 py-1.5">
+                  Cost of goods: {formatCurrency(report.totalCost)}
+                </span>
+                <span
+                  className={`rounded-lg px-3 py-1.5 font-medium ${
+                    report.grossProfit >= 0
+                      ? "bg-emerald-50 text-emerald-700"
+                      : "bg-red-50 text-red-700"
+                  }`}
+                >
+                  Gross profit: {formatCurrency(report.grossProfit)}
+                </span>
+              </div>
+            </div>
+
+            {report.costTrackedSales < report.saleCount && (
+              <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
+                {report.costTrackedSales === 0
+                  ? "No cost prices are recorded yet. Add a cost price to each product to see profit on new sales."
+                  : `${report.saleCount - report.costTrackedSales} sale(s) have no recorded cost price and are excluded from this chart.`}
+              </p>
+            )}
+
+            <div className="mt-5">
+              <ProfitLossChart points={report.profitLoss} />
+            </div>
+          </section>
+
           <div className="grid gap-6 lg:grid-cols-2">
             <section className="rounded-2xl border bg-white p-5 shadow-sm">
               <h2 className="text-xl font-bold">Payment methods</h2>
@@ -237,40 +245,7 @@ export default function ReportsPage() {
             </section>
           </div>
 
-          <section className="rounded-2xl border bg-white p-5 shadow-sm">
-            <h2 className="text-xl font-bold">Low-stock alerts</h2>
-            <p className="mb-5 text-sm text-slate-500">
-              Products at or below their minimum stock level.
-            </p>
-            {lowStock.length === 0 ? (
-              <p className="text-sm text-slate-500">All products have healthy stock.</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="bg-slate-50 text-slate-500">
-                    <tr>
-                      <th scope="col" className="p-3">Product</th>
-                      <th scope="col" className="p-3">Category</th>
-                      <th scope="col" className="p-3">In stock</th>
-                      <th scope="col" className="p-3">Minimum</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {lowStock.map((product) => (
-                      <tr key={product.id}>
-                        <td className="p-3 font-medium">{product.name}</td>
-                        <td className="p-3">{product.category}</td>
-                        <td className="p-3 font-semibold text-red-700">
-                          {product.quantity}
-                        </td>
-                        <td className="p-3">{product.minimumStock}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
+          <LowStockPanel />
         </>
       )}
     </main>

@@ -1,84 +1,101 @@
 # StockPilot
 
-StockPilot is an inventory and point-of-sale (POS) app built with Next.js 16 (App Router), React 19, TypeScript and Tailwind CSS 4. The UI talks to the Next.js API routes with `fetch`; those routes use `pg` and PostgreSQL configured through `.env.local`.
+StockPilot is an inventory, point-of-sale (POS), replenishment and compliance app built with Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4 and PostgreSQL. The browser talks to Next.js API routes with `fetch`; the routes use `pg` and parameterised SQL.
 
 ## Requirements
 
 - Node.js **22.12+** (CI and Docker use Node 22).
 - PostgreSQL configured through `.env.local`.
-- A browser with camera access for camera barcode scanning. Chrome or Edge on HTTPS/localhost is needed for USB/serial barcode scanners. Keyboard barcode scanners and manual entry work everywhere.
+- A browser with camera access for camera barcode scanning. Chrome or Edge on HTTPS/localhost is needed for USB/serial scanners and Web Audio alerts. Keyboard scanners and manual entry work everywhere.
 
 ## What is implemented
 
-- Inventory dashboard: product list, search, add, **edit**, delete (with confirmation), total product/unit counts and low-stock indicators.
-- Barcode stock adjustments: add or remove stock from the dashboard; every change is shown in the stock movement history.
-- Barcode scanning: keyboard scanners enter into any barcode/search field, plus optional **camera** decoding with ZXing and native **USB/serial (Web Serial)** scanners.
-- Sales screen: product search/barcode scanning, cart quantity controls, cash/UPI/card payment, cash-received and change-due helper, and checkout. After a scan, each cart item has a compact **Details** button that expands order date, customer, ship date, created by and bank account fields.
-- Sales history on the sales page (latest 10) and a full `/sales-history` page with search.
-- Printable receipt page at `/receipt/[id]` with a print button and print stylesheet.
-- Reports & analytics at `/reports`: revenue, sales count, units sold, average sale, payment-method split, top products and low-stock alerts, with a 7/30/90/all-time filter.
-- Shared navigation with a clickable StockPilot brand that returns to the dashboard and reloads it when already there, reusable sales table, reusable confirmation dialog, accessible camera/serial scanners and shared currency/date/report helpers.
-- Idempotent SQL migrations with a migration tracking table and `npm run db:migrate`.
-- 39 unit/component tests (Vitest + React Testing Library), typecheck/lint scripts, CI, Docker, local Git history and a clean `npm audit` report.
+- **Inventory dashboard:** product list, search, add, edit, delete, stock adjustments and movement history.
+- **Replenishment:** reorder point, minimum stock, maximum stock and lead time on every product; demand forecasting from the last 30 days of sales; LOW/WATCH/OK status, days of cover and suggested reorder quantity.
+- **Low-stock sound:** an in-app two-tone alert sound plays when new LOW items appear. It can be muted or played manually; the preference is stored locally.
+- **Barcode scanning:** keyboard scanners, ZXing camera decoding and native Web Serial USB/RS-232 scanners.
+- **POS checkout:** search/scan to cart, quantity controls, cash/UPI/card payment and a compact expandable **Details** button on cart items for order date, customer, ship date, created by and bank account.
+- **Batch, serial and expiry tracking:** receive batches with expiry dates, suppliers and serial numbers; sales consume tracked batches first-expiry-first-out and store batch/serial traceability with each sale item.
+- **GST invoicing:** optional GSTIN, GST rate, place of supply, invoice number/date and e-way bill number. The server computes taxable value and CGST/SGST (intra-state) or IGST (inter-state). Receipts show the invoice and printable CSV/JSON exports are available.
+- **Integrations:** configurable webhooks for storefronts, marketplaces, POS, couriers and accounting. Stock changes emit signed `stock.updated` events. Live provider APIs remain disabled until credentials are supplied.
+- **Users and roles:** built-in email/password login with scrypt password hashing and signed HttpOnly session cookies. Roles are Staff, Supervisor and Admin with permission-based UI and API access.
+- **Support and profile UI:** support icon/page, profile icon/menu, role-aware menu options, user management and a change-password form.
+- **Sales history and receipts:** searchable full history, expandable order details and GST/batch traceability on printable receipts.
+- **Reports:** revenue, sales count, units sold, average sale, payment-method split, top products, a profit/loss chart and forecast-driven replenishment alerts. Cost price is optional per product and snapshotted onto each sale line; profit uses tax-exclusive revenue so GST is never counted as profit. Sales without recorded costs are excluded from the chart and called out in the UI.
+- **Operations:** idempotent migrations, a user seed script, Vitest/RTL tests, typecheck/lint scripts, CI and Docker support.
+
+## Login credentials
+
+Run `npm run db:migrate` and `npm run db:seed` after configuring the database. The seed script creates three accounts with the same default password:
+
+| Role | Email | Default password |
+| --- | --- | --- |
+| Admin | `admin@stockpilot.local` | `StockPilot@2026!` |
+| Supervisor | `supervisor@stockpilot.local` | `StockPilot@2026!` |
+| Staff | `staff@stockpilot.local` | `StockPilot@2026!` |
+
+Override these with `SEED_ADMIN_EMAIL`, `SEED_SUPERVISOR_EMAIL`, `SEED_STAFF_EMAIL` and `SEED_USER_PASSWORD` in `.env.local` before seeding. Change the password from **Profile** after first login. Set `AUTH_SECRET` to a long random value before deploying.
+
+### Role permissions
+
+| Area | Staff | Supervisor | Admin |
+| --- | --- | --- | --- |
+| View products, sales, batches, stock history | ✅ | ✅ | ✅ |
+| Create sales | ✅ | ✅ | ✅ |
+| Add/edit products, stock movements, reports, batches, settings | — | ✅ | ✅ |
+| Manage users, integrations and security settings | — | — | ✅ |
 
 ## Project structure
 
 | Path | Responsibility |
 | --- | --- |
-| `app/page.tsx` | Inventory dashboard, product add/edit form, delete confirmation, stock adjustment and movement history. |
-| `app/sales/page.tsx` | POS screen: search/scan, cart with expandable order details, payment, checkout and recent sales. |
+| `app/page.tsx` | Dashboard with products, thresholds, stock adjustments and batch receiving. |
+| `app/sales/page.tsx` | POS screen with scan-to-cart, order details, GST fields and checkout. |
 | `app/sales-history/page.tsx` | Searchable full sales history. |
-| `app/reports/page.tsx` | Reports and analytics computed from sales and products. |
-| `app/receipt/[id]/page.tsx` | Receipt route with a suspense boundary around the client receipt view. |
-| `app/layout.tsx` | Root layout and shared navigation. |
-| `app/globals.css` | Tailwind import, theme tokens and print styles. |
-| `app/api/products/route.ts` | Product GET, POST, **PATCH**, **PUT** and soft-delete endpoints. |
-| `app/api/inventory/route.ts` | Stock changes by barcode and movement history. |
-| `app/api/sales/route.ts` | Sales history (latest 50) and transactional checkout. |
-| `app/api/sales-history/route.ts` | Complete sales history with line items. |
-| `app/api/db-test/route.ts` | Database connection check. |
-| `lib/db.ts` | Shared PostgreSQL pool built from environment variables. |
-| `lib/format.ts` | Currency/date helpers, sales normalisation and report aggregation. |
-| `lib/browser.ts` | Small browser helper used by the StockPilot brand to reload the dashboard. |
-| `components/BarcodeScanner.tsx` | ZXing-based camera barcode scanner with automatic stream cleanup. |
-| `components/OrderDetailsFields.tsx` | Collapsible order-date, customer, ship-date, created-by and bank-account form fields. |
-| `components/SerialBarcodeScanner.tsx` | Web Serial scanner for USB/RS-232 barcode devices that expose a serial port. |
-| `lib/serialBarcode.ts` | Serial scan line parser for CR/LF-terminated and unterminated barcodes. |
-| `components/SiteHeader.tsx` | Shared navigation with active-route state. |
-| `components/SalesHistoryTable.tsx` | Reusable sales table with receipt links and retry state. |
-| `components/StockAdjustmentForm.tsx` | Barcode-based ADD/REMOVE form. |
-| `components/ReceiptView.tsx` | Client receipt loader with retry, missing and invalid-ID states. |
-| `components/ConfirmDialog.tsx` | Accessible confirmation dialog. |
-| `components/PrintButton.tsx` | `window.print()` trigger for receipts. |
-| `tests/` | 10 files / 39 Vitest tests covering helpers and interactive components. |
-| `db/migrations/` | Versioned SQL schema migrations applied by the migration script. |
-| `scripts/migrate.mjs` | Idempotent migration runner with an advisory lock and `schema_migrations` tracking table. |
-| `.github/workflows/ci.yml` | Lint, typecheck, test and build on push/pull request. |
-| `Dockerfile`, `.dockerignore` | Production container build on Node 22. |
+| `app/reports/page.tsx` | Reports, analytics and replenishment forecasts. |
+| `app/receipt/[id]/page.tsx` | Printable receipt route. |
+| `app/login/page.tsx` | Built-in email/password sign-in. |
+| `app/profile/page.tsx` | Profile, permissions and password change. |
+| `app/support/page.tsx` | Support icon page with help topics. |
+| `app/users/page.tsx` | Admin user and role management. |
+| `app/integrations/page.tsx` | Admin webhook integration configuration. |
+| `app/api/products/route.ts` | Product GET, POST, PATCH, PUT and soft-delete. |
+| `app/api/inventory/route.ts` | Transactional stock changes with batch/serial support. |
+| `app/api/sales/route.ts` | Sales history and transactional checkout with GST/batch logic. |
+| `app/api/sales-history/route.ts` | Complete sales history with line items and traceability. |
+| `app/api/alerts/route.ts` | Reorder point and demand forecast data. |
+| `app/api/batches/route.ts` | Batch/serial/expiry receiving and traceability. |
+| `app/api/invoices/route.ts` | GST invoice CSV/JSON export. |
+| `app/api/integrations/route.ts` | Integration webhook configuration. |
+| `app/api/auth/*`, `app/api/users/route.ts` | Login, logout, session, password and user APIs. |
+| `lib/auth.ts`, `lib/permissions.ts` | Session signing, password hashing and role permissions. |
+| `lib/forecast.ts`, `lib/lowStockSound.ts` | Replenishment calculations and browser alert sound. |
+| `lib/compliance.ts` | GST breakup, invoice numbering and export building. |
+| `lib/integrations.ts` | Signed webhook dispatch and event logging. |
+| `lib/format.ts` | Currency/date helpers and sales normalisation. |
+| `components/` | Reusable navigation, auth, scanner, stock, batch, compliance and receipt components. |
+| `db/migrations/` | Versioned SQL migrations applied by the migration script. |
+| `scripts/migrate.mjs`, `scripts/seed-users.mjs` | Migration runner and user seed script. |
 
 ## How the app works
 
-Pages under `app/` are Client Components where interactivity is needed (`"use client"`). They call the API routes with `fetch` and never connect to PostgreSQL directly. The receipt route wraps a client `ReceiptView` in `Suspense`; it fetches `/api/sales-history` and renders retry, not-found and invalid-ID states.
+Pages under `app/` are Client Components where interactivity is needed. They call the API routes with `fetch`; cookies are sent automatically on the same origin. Server routes call `authorize(request, permission)` before reading or mutating data.
 
-Both sales endpoints return slightly different shapes (`/api/sales` uses camelCase, `/api/sales-history` uses snake_case). `lib/format.ts` normalises them into one `Sale` type, so the shared sales table and reports work with either endpoint.
+Checkout is authoritative on the server. It locks product rows with `SELECT ... FOR UPDATE`, verifies stock, uses database prices, consumes tracked batches first-expiry-first-out, marks sold serial numbers, writes inventory movements, calculates GST and commits everything in one transaction. Cash received is only a UI helper; the server total is final.
 
-Checkout sends product IDs, quantities, the payment method and the optional order details. The API reads current prices and stock, saves a snapshot of each sold item, deducts stock, stores the order details and commits everything in one transaction. The cash-received field is a UI aid; the authoritative total always comes from the server.
-
-Product editing uses `PATCH /api/products` for partial updates and `PUT /api/products` for full replacement of editable details. Both validate the product ID and fields, preserve `is_active`, and return `409` when a barcode belongs to another product. Stock quantity is changed through `/api/inventory` so every movement stays recorded.
-
-Camera scanning uses the ZXing browser decoder and requests the rear camera on HTTPS/localhost. It decodes EAN-13/8, UPC-A/E, Code 128, Code 39, ITF and QR codes without depending on the native `BarcodeDetector` API. The scanner releases the camera automatically after a successful scan, when stopped manually, or when the component unmounts.
-
-USB/RS-232 scanners that present as a serial port are read with the Web Serial API in Chrome or Edge on HTTPS/localhost. The user picks the device and baud rate (default 9600), then connected scans stay active for multiple reads. `\r`, `\n` and `\r\n` terminate a scan; a short idle timeout also flushes devices that omit a terminator. Ports and reader locks are released on disconnect, unmount or error. Unsupported browsers still support keyboard scanners and typed barcodes.
+Integrations are deliberately configuration-only. When an integration is enabled with an `http(s)` webhook URL, inventory and sale mutations POST a signed `stock.updated` JSON event and record the result in `integration_events`. No marketplace, courier or e-way bill provider API is called automatically.
 
 ## Run locally
 
 1. Install dependencies: `npm install` (or `npm ci`).
 2. Copy `.env.example` to `.env.local` and set your PostgreSQL credentials. Never commit `.env.local`.
-3. Apply the schema migrations: `npm run db:migrate`. This creates `products`, `inventory_movements`, `sales`, `sale_items` and the migration tracking table if they do not exist.
-4. Start the app: `npm run dev`, then open <http://localhost:3000>.
-5. Check <http://localhost:3000/api/db-test> to verify the database connection.
+3. Apply migrations: `npm run db:migrate`.
+4. Seed login users: `npm run db:seed`.
+5. Start the app: `npm run dev`, then open <http://localhost:3000>.
+6. Sign in with one of the seeded accounts above.
+7. Check <http://localhost:3000/api/db-test> to verify the database connection.
 
-Migrations are versioned in `db/migrations/` and safe to rerun. Sample seed data is not bundled; create products through the dashboard or API.
+Migrations are versioned in `db/migrations/` and safe to rerun. Sample product data is not bundled; create products through the dashboard or API.
 
 ## Scripts
 
@@ -89,49 +106,25 @@ Migrations are versioned in `db/migrations/` and safe to rerun. Sample seed data
 | `npm run start` | Serve the production build. |
 | `npm run lint` | ESLint (Next.js core web vitals + TypeScript rules). |
 | `npm run typecheck` | `tsc --noEmit`. |
-| `npm run db:migrate` | Apply pending SQL migrations to the configured PostgreSQL database. |
+| `npm run db:migrate` | Apply pending SQL migrations. |
+| `npm run db:seed` | Seed admin/supervisor/staff accounts. |
 | `npm test` | Run the Vitest suite once. |
 | `npm run test:watch` | Run Vitest in watch mode. |
 
 ## Deployment
 
-- **CI:** `.github/workflows/ci.yml` installs with `npm ci`, then runs lint, typecheck, 39 tests and a production build on Node 22.
-- **Docker:** `docker build -t stockpilot .` followed by `docker run -p 3000:3000 --env-file .env.local stockpilot`. Provide the database settings at runtime and apply migrations with `docker run --rm --env-file .env.local stockpilot npm run db:migrate` before first use.
-- **Hosted Node platforms:** set the five `DB_*` environment variables in the platform's dashboard, run `npm ci && npm run db:migrate && npm run build`, then `npm start`.
+- **CI:** `.github/workflows/ci.yml` installs with `npm ci`, then runs lint, typecheck, tests and a production build on Node 22.
+- **Docker:** `docker build -t stockpilot .`, then `docker run -p 3000:3000 --env-file .env.local stockpilot`. Apply migrations and seed users before first use with the corresponding `npm run` commands in a one-off container.
+- **Hosted Node platforms:** set `DB_*`, `AUTH_SECRET` and `GST_STATE_CODE`, run `npm ci && npm run db:migrate && npm run db:seed && npm run build`, then `npm start`.
 
 ## Security and dependency status
 
-- Next.js and `eslint-config-next` are pinned to **16.4.6**, which fixes the advisories affecting 16.4.0.
-- Vitest 5.1.2 and `@types/node` 22 are used for the test toolchain.
+- Passwords are hashed with Node `crypto.scrypt` using a random salt; sessions are HMAC-signed HttpOnly cookies.
+- API routes enforce permissions independently of the UI.
+- Webhook signatures use `AUTH_SECRET` via `X-StockPilot-Signature`.
 - `.env.local` is ignored by Git and was never committed.
-- `npm audit` reports **0 vulnerabilities** at the current lockfile.
+- `npm audit --audit-level=moderate` reports 0 vulnerabilities at the current lockfile.
 
 ## Scope note
 
-Product editing, camera and USB/serial barcode scanning, and automated database migrations are implemented. Sample seed data remains outside the repository; products can be created through the UI or API. No other requested frontend or project-level feature is incomplete.
-
-## Project walkthrough / possible teacher questions
-
-**What technologies did you use?**  
-Next.js 16 with the App Router, React 19, TypeScript, Tailwind CSS 4, Vitest, `pg` on the server and GitHub Actions for CI.
-
-**How does the frontend communicate with the database?**  
-The browser sends HTTP requests to `/api/...` route handlers. Those handlers use the shared pool in `lib/db.ts` to run parameterised SQL.
-
-**How is a barcode used?**  
-It is stored on the product, used by the dashboard stock-adjustment form, typed or keyboard-scanned into the sales search field, read from a camera with the ZXing browser decoder, or read directly from a USB/RS-232 scanner through Web Serial.
-
-**How do you edit a product?**  
-The dashboard Edit button opens a prefilled form and sends `PATCH /api/products`. `PUT /api/products` is also available when a client needs to replace all editable fields. Stock changes still go through `/api/inventory` so they remain auditable.
-
-**How is stock kept safe?**  
-Inventory and checkout routes use transactions and `SELECT ... FOR UPDATE`. The UI also disables cart quantities above available stock, but the server remains authoritative.
-
-**How are reports calculated?**  
-`/reports` loads sales and products through the existing APIs, filters by date range in the browser and aggregates revenue, payment splits, top products and low-stock items in `lib/format.ts`.
-
-**How are receipts printed?**  
-The sales history links to `/receipt/[id]`. The route renders a client receipt view with retry states, and print CSS reduces it to a narrow paper layout and hides navigation/buttons.
-
-**What has not been completed yet?**  
-Nothing within the requested application scope. Database migrations are included; only optional sample seed data is left out.
+Live marketplace/courier synchronization and direct e-way bill generation are intentionally not enabled: they require provider accounts and credentials. The app stores the required GST/invoice data and provides signed webhook configuration plus CSV/JSON invoice export so those providers can be connected later.

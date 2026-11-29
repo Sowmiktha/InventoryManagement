@@ -1,5 +1,23 @@
 import { NextResponse } from "next/server";
 import pool from "@/lib/db";
+import { AuthError, authorize } from "@/lib/auth";
+import type { Permission } from "@/lib/auth";
+
+function authFailure(error: unknown) {
+  if (error instanceof AuthError) {
+    return NextResponse.json({ error: error.message }, { status: error.status });
+  }
+  return null;
+}
+
+function requirePermission(request: Request, permission: Permission) {
+  try {
+    authorize(request, permission);
+    return null;
+  } catch (error) {
+    return authFailure(error);
+  }
+}
 
 const PRODUCT_COLUMNS = `
   id,
@@ -8,6 +26,10 @@ const PRODUCT_COLUMNS = `
   price,
   quantity,
   minimum_stock AS "minimumStock",
+  reorder_point AS "reorderPoint",
+  max_stock AS "maxStock",
+  lead_time_days AS "leadTimeDays",
+  cost_price AS "costPrice",
   barcode,
   created_at AS "createdAt"
 `;
@@ -19,6 +41,10 @@ type EditableProduct = {
   category: string;
   price: number;
   minimumStock: number;
+  reorderPoint: number;
+  maxStock: number;
+  leadTimeDays: number;
+  costPrice: number | null;
   barcode: string | null;
 };
 
@@ -27,6 +53,10 @@ function normalizeProduct(product: ProductRow) {
     ...product,
     id: Number(product.id),
     price: Number(product.price),
+    costPrice:
+      product.costPrice === null || product.costPrice === undefined
+        ? null
+        : Number(product.costPrice),
   };
 }
 
@@ -48,6 +78,13 @@ function readProductInput(input: Record<string, unknown>) {
     price: Number(input.price),
     quantity: Number(input.quantity),
     minimumStock: Number(input.minimumStock),
+    reorderPoint: Number(input.reorderPoint ?? 0),
+    maxStock: Number(input.maxStock ?? 0),
+    leadTimeDays: Number(input.leadTimeDays ?? 0),
+    costPrice:
+      input.costPrice === undefined || input.costPrice === null || input.costPrice === ""
+        ? null
+        : Number(input.costPrice),
   };
 }
 
@@ -58,6 +95,10 @@ function isValidProductInput(input: {
   price: number;
   quantity: number;
   minimumStock: number;
+  reorderPoint: number;
+  maxStock: number;
+  leadTimeDays: number;
+  costPrice: number | null;
 }) {
   return (
     Boolean(input.name) &&
@@ -70,7 +111,15 @@ function isValidProductInput(input: {
     Number.isInteger(input.quantity) &&
     input.quantity >= 0 &&
     Number.isInteger(input.minimumStock) &&
-    input.minimumStock >= 0
+    input.minimumStock >= 0 &&
+    Number.isInteger(input.reorderPoint) &&
+    input.reorderPoint >= 0 &&
+    Number.isInteger(input.maxStock) &&
+    input.maxStock >= 0 &&
+    Number.isInteger(input.leadTimeDays) &&
+    input.leadTimeDays >= 0 &&
+    (input.costPrice === null ||
+      (Number.isFinite(input.costPrice) && input.costPrice >= 0))
   );
 }
 
@@ -84,7 +133,10 @@ function isUniqueViolation(error: unknown) {
 }
 
 // GET: Retrieve all products
-export async function GET() {
+export async function GET(request: Request) {
+  const denied = requirePermission(request, "products:read");
+  if (denied) return denied;
+
   try {
     const result = await pool.query<ProductRow>(`
       SELECT ${PRODUCT_COLUMNS}
@@ -106,6 +158,9 @@ export async function GET() {
 
 // POST: Add a new product
 export async function POST(request: Request) {
+  const denied = requirePermission(request, "products:write");
+  if (denied) return denied;
+
   try {
     const body: unknown = await request.json();
     if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -125,8 +180,8 @@ export async function POST(request: Request) {
 
     const result = await pool.query<ProductRow>(
       `INSERT INTO products
-         (name, category, price, quantity, minimum_stock, barcode)
-       VALUES ($1, $2, $3, $4, $5, $6)
+         (name, category, price, quantity, minimum_stock, reorder_point, max_stock, lead_time_days, cost_price, barcode)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
        RETURNING ${PRODUCT_COLUMNS}`,
       [
         input.name,
@@ -134,6 +189,10 @@ export async function POST(request: Request) {
         input.price,
         input.quantity,
         input.minimumStock,
+        input.reorderPoint,
+        input.maxStock,
+        input.leadTimeDays,
+        input.costPrice,
         input.barcode || null,
       ]
     );
@@ -157,6 +216,9 @@ export async function POST(request: Request) {
 }
 
 async function updateProduct(request: Request, requireAllFields: boolean) {
+  const denied = requirePermission(request, "products:write");
+  if (denied) return denied;
+
   try {
     const body: unknown = await request.json();
     if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -174,6 +236,10 @@ async function updateProduct(request: Request, requireAllFields: boolean) {
       "category",
       "price",
       "minimumStock",
+      "reorderPoint",
+      "maxStock",
+      "leadTimeDays",
+      "costPrice",
       "barcode",
     ];
     const hasUpdates = editableFields.some((field) => hasField(input, field));
@@ -195,7 +261,9 @@ async function updateProduct(request: Request, requireAllFields: boolean) {
     }
 
     const existingResult = await pool.query<ProductRow>(
-      `SELECT name, category, price, minimum_stock AS "minimumStock", barcode
+      `SELECT name, category, price, minimum_stock AS "minimumStock",
+              reorder_point AS "reorderPoint", max_stock AS "maxStock",
+              lead_time_days AS "leadTimeDays", cost_price AS "costPrice", barcode
        FROM products
        WHERE id = $1 AND is_active = TRUE`,
       [id]
@@ -211,6 +279,13 @@ async function updateProduct(request: Request, requireAllFields: boolean) {
       category: typeof existing.category === "string" ? existing.category : "Other",
       price: Number(existing.price),
       minimumStock: Number(existing.minimumStock),
+      reorderPoint: Number(existing.reorderPoint),
+      maxStock: Number(existing.maxStock),
+      leadTimeDays: Number(existing.leadTimeDays),
+      costPrice:
+        existing.costPrice === null || existing.costPrice === undefined
+          ? null
+          : Number(existing.costPrice),
       barcode: typeof existing.barcode === "string" ? existing.barcode : null,
     };
 
@@ -245,6 +320,21 @@ async function updateProduct(request: Request, requireAllFields: boolean) {
       next.price = price;
     }
 
+    if (hasField(input, "costPrice")) {
+      const rawCost = input.costPrice;
+      const costPrice =
+        rawCost === null || rawCost === undefined || rawCost === ""
+          ? null
+          : Number(rawCost);
+      if (costPrice !== null && (!Number.isFinite(costPrice) || costPrice < 0)) {
+        return NextResponse.json(
+          { error: "Please enter a valid cost price" },
+          { status: 400 }
+        );
+      }
+      next.costPrice = costPrice;
+    }
+
     if (hasField(input, "minimumStock")) {
       const minimumStock = Number(input.minimumStock);
       if (!Number.isInteger(minimumStock) || minimumStock < 0) {
@@ -254,6 +344,19 @@ async function updateProduct(request: Request, requireAllFields: boolean) {
         );
       }
       next.minimumStock = minimumStock;
+    }
+
+    for (const field of ["reorderPoint", "maxStock", "leadTimeDays"] as const) {
+      if (!hasField(input, field)) continue;
+
+      const value = Number(input[field]);
+      if (!Number.isInteger(value) || value < 0) {
+        return NextResponse.json(
+          { error: `Please enter a valid ${field}` },
+          { status: 400 }
+        );
+      }
+      next[field] = value;
     }
 
     if (hasField(input, "barcode")) {
@@ -292,14 +395,22 @@ async function updateProduct(request: Request, requireAllFields: boolean) {
            category = $2,
            price = $3,
            minimum_stock = $4,
-           barcode = $5
-       WHERE id = $6 AND is_active = TRUE
+           reorder_point = $5,
+           max_stock = $6,
+           lead_time_days = $7,
+           cost_price = $8,
+            barcode = $9
+       WHERE id = $10 AND is_active = TRUE
        RETURNING ${PRODUCT_COLUMNS}`,
       [
         next.name,
         next.category,
         next.price,
         next.minimumStock,
+        next.reorderPoint,
+        next.maxStock,
+        next.leadTimeDays,
+        next.costPrice,
         next.barcode,
         id,
       ]
@@ -338,6 +449,9 @@ export async function PUT(request: Request) {
 }
 
 export async function DELETE(request: Request) {
+  const denied = requirePermission(request, "products:write");
+  if (denied) return denied;
+
   try {
     const body: unknown = await request.json();
     if (!body || typeof body !== "object" || Array.isArray(body)) {

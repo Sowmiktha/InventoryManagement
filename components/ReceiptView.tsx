@@ -73,7 +73,16 @@ function ReceiptDocument({ sale }: { sale: Sale }) {
           <strong>Receipt No:</strong> #{sale.id}
         </p>
         <p>
+          <strong>Invoice:</strong> {sale.invoiceNumber || "—"}
+        </p>
+        <p>
           <strong>Date:</strong> {formatDateTime(sale.createdAt)}
+        </p>
+        <p>
+          <strong>Invoice date:</strong> {formatDate(sale.invoiceDate)}
+        </p>
+        <p>
+          <strong>GSTIN:</strong> {sale.gstin || "—"}
         </p>
         <p>
           <strong>Payment:</strong> {sale.paymentMethod}
@@ -85,6 +94,8 @@ function ReceiptDocument({ sale }: { sale: Sale }) {
           <p><strong>Ship date:</strong> {formatDate(sale.shipDate)}</p>
           <p><strong>Created by:</strong> {sale.createdBy || "—"}</p>
           <p><strong>Bank account:</strong> {sale.bankAccount || "—"}</p>
+          <p><strong>Place of supply:</strong> {sale.placeOfSupply || "—"}</p>
+          <p><strong>E-way bill:</strong> {sale.ewayBillNumber || "—"}</p>
         </div>
 
         <table className="mt-6 w-full table-fixed text-sm">
@@ -128,6 +139,44 @@ function ReceiptDocument({ sale }: { sale: Sale }) {
           </tbody>
         </table>
 
+        <div className="mt-4 rounded-lg border border-slate-200 p-3 text-sm">
+          <p className="mb-1 font-semibold">GST breakup</p>
+          <div className="grid gap-1 sm:grid-cols-2">
+            <p><strong>GST rate:</strong> {sale.gstRate}%</p>
+            <p><strong>Taxable amount:</strong> {formatCurrency(sale.taxableAmount)}</p>
+            <p><strong>CGST:</strong> {formatCurrency(sale.cgst)}</p>
+            <p><strong>SGST:</strong> {formatCurrency(sale.sgst)}</p>
+            <p><strong>IGST:</strong> {formatCurrency(sale.igst)}</p>
+          </div>
+        </div>
+
+        <div className="mt-4 text-sm">
+          <p className="mb-1 font-semibold">Batch &amp; serial traceability</p>
+          {sale.items.length === 0 ? (
+            <p>No items recorded.</p>
+          ) : (
+            sale.items.map((item) => (
+              <div key={`${sale.id}-${item.productName}-trace`} className="mb-2">
+                <p className="font-medium">{item.productName}</p>
+                {item.batches.length === 0 ? (
+                  <p className="pl-3 text-gray-500">No batch trace recorded.</p>
+                ) : (
+                  item.batches.map((batch) => (
+                    <p key={`${sale.id}-${item.productName}-${batch.batchNumber}`} className="pl-3">
+                      <strong>Batch {batch.batchNumber}:</strong> {batch.quantity} unit(s)
+                      {batch.expiryDate ? ` · Expiry ${formatDate(batch.expiryDate)}` : ""}
+                      {" · Serials "}
+                      {batch.serialNumbers.length > 0
+                        ? batch.serialNumbers.join(", ")
+                        : "—"}
+                    </p>
+                  ))
+                )}
+              </div>
+            ))
+          )}
+        </div>
+
         <div className="mt-6 text-right text-2xl font-bold">
           Total: {formatCurrency(sale.totalAmount)}
         </div>
@@ -139,6 +188,22 @@ function ReceiptDocument({ sale }: { sale: Sale }) {
 
       <div className="no-print mt-6 flex flex-wrap items-center justify-center gap-3">
         <PrintButton />
+        <a
+          href={`/api/invoices?id=${sale.id}&format=csv`}
+          download
+          aria-label="Download invoice CSV"
+          className="rounded-lg border bg-white px-6 py-3 font-medium text-indigo-700 hover:bg-slate-50"
+        >
+          Download invoice CSV
+        </a>
+        <a
+          href={`/api/invoices?id=${sale.id}&format=json`}
+          download
+          aria-label="Download invoice JSON"
+          className="rounded-lg border bg-white px-6 py-3 font-medium text-indigo-700 hover:bg-slate-50"
+        >
+          Download invoice JSON
+        </a>
         <Link
           href="/sales-history"
           className="rounded-lg border bg-white px-6 py-3 font-medium text-indigo-700 hover:bg-slate-50"
@@ -169,17 +234,10 @@ export default function ReceiptView({ id }: { id: string }) {
 
   useEffect(() => {
     if (!/^\d+$/.test(id)) return;
-
-    void (async () => {
-      try {
-        const found = await fetchReceipt(id);
-        setSale(found);
-        setStatus(found ? "ready" : "not-found");
-      } catch {
-        setStatus("error");
-      }
-    })();
-  }, [id]);
+    queueMicrotask(() => {
+      void loadReceipt();
+    });
+  }, [id, loadReceipt]);
 
   function retry() {
     setRetrying(true);

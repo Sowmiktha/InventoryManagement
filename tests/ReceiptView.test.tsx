@@ -19,16 +19,41 @@ const salePayload = [
     ship_date: "2026-11-26",
     created_by: "Anita",
     bank_account: "SBI ****9876",
+    invoice_number: "SP-2026-00007",
+    invoice_date: "2026-11-25",
+    gstin: "27ABCDE1234F1Z5",
+    gst_rate: "18",
+    taxable_amount: "211.86",
+    cgst: "19.07",
+    sgst: "19.07",
+    igst: 0,
+    eway_bill_number: "EWAY-77",
+    place_of_supply: "27",
     items: [
       {
         product_name: "Keyboard",
         quantity: 2,
         price_at_sale: "100",
         subtotal: "200",
+        batches: [
+          {
+            batchNumber: "B-1",
+            quantity: 2,
+            serialNumbers: ["SN-1", "SN-2"],
+            expiryDate: "2027-05-31",
+          },
+        ],
       },
     ],
   },
 ];
+
+function paragraphContaining(text: string): HTMLElement {
+  return screen.getByText(
+    (content, element) =>
+      element?.tagName === "P" && element.textContent?.includes(text) === true
+  );
+}
 
 afterEach(() => {
   cleanup();
@@ -56,19 +81,43 @@ describe("ReceiptView", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("button", { name: "Print receipt" })).toBeDefined();
     expect(screen.getByText(/₹250\.00/)).toBeDefined();
-    expect(screen.getByText("Keyboard")).toBeDefined();
+    expect(screen.getAllByText("Keyboard").length).toBeGreaterThan(0);
+    expect(paragraphContaining("Bank account:").textContent).toContain(
+      "SBI ****9876"
+    );
+    expect(paragraphContaining("Customer:").textContent).toContain("Meera");
+  });
+
+  it("shows invoice, GST and batch traceability", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, json: async () => salePayload })
+    );
+
+    render(<ReceiptView id="7" />);
+
+    await waitFor(() => expect(screen.getByText("StockPilot")).toBeDefined());
+
+    expect(paragraphContaining("Invoice:").textContent).toContain(
+      "SP-2026-00007"
+    );
+    expect(paragraphContaining("GSTIN:").textContent).toContain(
+      "27ABCDE1234F1Z5"
+    );
+    expect(paragraphContaining("Taxable amount:").textContent).toContain(
+      "211.86"
+    );
+    expect(paragraphContaining("CGST:").textContent).toContain("19.07");
+    expect(paragraphContaining("SGST:").textContent).toContain("19.07");
+    expect(paragraphContaining("IGST:").textContent).toContain("0.00");
+    expect(paragraphContaining("E-way bill:").textContent).toContain("EWAY-77");
+    expect(paragraphContaining("Batch B-1").textContent).toContain("SN-1, SN-2");
     expect(
-      screen.getByText((content, element) =>
-        element?.tagName === "P" &&
-        element.textContent?.includes("Bank account:") === true
-      ).textContent
-    ).toContain("SBI ****9876");
+      screen.getByRole("link", { name: "Download invoice CSV" }).getAttribute("href")
+    ).toBe("/api/invoices?id=7&format=csv");
     expect(
-      screen.getByText((content, element) =>
-        element?.tagName === "P" &&
-        element.textContent?.includes("Customer:") === true
-      ).textContent
-    ).toContain("Meera");
+      screen.getByRole("link", { name: "Download invoice JSON" }).getAttribute("href")
+    ).toBe("/api/invoices?id=7&format=json");
   });
 
   it("shows a not-found message when the sale is missing", async () => {

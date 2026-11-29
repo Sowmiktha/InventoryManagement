@@ -19,6 +19,59 @@ type Props = {
   onRetry?: () => void;
 };
 
+function ComplianceSummary({ sale }: { sale: Sale }) {
+  return (
+    <div className="mt-3 border-t pt-3">
+      <p className="mb-2 font-semibold">Compliance</p>
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        <p><strong>Invoice:</strong> {sale.invoiceNumber || "—"}</p>
+        <p><strong>Invoice date:</strong> {formatDate(sale.invoiceDate)}</p>
+        <p><strong>GSTIN:</strong> {sale.gstin || "—"}</p>
+        <p><strong>Place of supply:</strong> {sale.placeOfSupply || "—"}</p>
+        <p><strong>GST rate:</strong> {sale.gstRate}%</p>
+        <p><strong>Taxable amount:</strong> {formatCurrency(sale.taxableAmount)}</p>
+        <p><strong>CGST:</strong> {formatCurrency(sale.cgst)}</p>
+        <p><strong>SGST:</strong> {formatCurrency(sale.sgst)}</p>
+        <p><strong>IGST:</strong> {formatCurrency(sale.igst)}</p>
+        <p><strong>E-way bill:</strong> {sale.ewayBillNumber || "—"}</p>
+      </div>
+    </div>
+  );
+}
+
+function BatchTraceability({ sale }: { sale: Sale }) {
+  return (
+    <div className="mt-3 border-t pt-3">
+      <p className="mb-2 font-semibold">Batch &amp; serial traceability</p>
+      {sale.items.length === 0 ? (
+        <p>No items recorded.</p>
+      ) : (
+        <div className="space-y-2">
+          {sale.items.map((item) => (
+            <div key={`${sale.id}-${item.productName}-trace`}>
+              <p className="font-medium">{item.productName}</p>
+              {item.batches.length === 0 ? (
+                <p className="pl-3 text-slate-500">No batch trace recorded.</p>
+              ) : (
+                item.batches.map((batch) => (
+                  <p key={`${sale.id}-${item.productName}-${batch.batchNumber}`} className="pl-3">
+                    <strong>Batch {batch.batchNumber}:</strong> {batch.quantity} unit(s)
+                    {batch.expiryDate ? ` · Expiry ${formatDate(batch.expiryDate)}` : ""}
+                    {" · Serials "}
+                    {batch.serialNumbers.length > 0
+                      ? batch.serialNumbers.join(", ")
+                      : "—"}
+                  </p>
+                ))
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function SalesHistoryTable({
   sales,
   loading = false,
@@ -65,6 +118,7 @@ export default function SalesHistoryTable({
         <thead className="bg-slate-50 text-slate-500">
           <tr>
             <th scope="col" className="p-3">Sale</th>
+            <th scope="col" className="p-3">Invoice</th>
             <th scope="col" className="p-3">Date</th>
             <th scope="col" className="p-3">Products</th>
             <th scope="col" className="p-3">Payment</th>
@@ -92,6 +146,14 @@ export default function SalesHistoryTable({
                     {expandedSaleId === sale.id ? "Hide details" : "Details"}
                   </button>
                 </td>
+                <td className="p-3 text-xs text-slate-600">
+                  <div className="font-medium text-slate-700">
+                    {sale.invoiceNumber || "—"}
+                  </div>
+                  {sale.invoiceNumber && (
+                    <div>{formatDate(sale.invoiceDate)}</div>
+                  )}
+                </td>
                 <td className="p-3">{formatDateTime(sale.createdAt)}</td>
                 <td className="p-3">
                   {sale.items.length === 0
@@ -107,18 +169,36 @@ export default function SalesHistoryTable({
                   {formatCurrency(sale.totalAmount)}
                 </td>
                 <td className="p-3">
-                  <Link
-                    href={`/receipt/${sale.id}`}
-                    target="_blank"
-                    className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
-                  >
-                    Print receipt
-                  </Link>
+                  <div className="flex flex-col items-start gap-1">
+                    <Link
+                      href={`/receipt/${sale.id}`}
+                      target="_blank"
+                      className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
+                    >
+                      Print receipt
+                    </Link>
+                    <a
+                      href={`/api/invoices?id=${sale.id}&format=csv`}
+                      download
+                      aria-label={`Invoice CSV for sale ${sale.id}`}
+                      className="text-xs font-medium text-indigo-700 hover:underline"
+                    >
+                      CSV
+                    </a>
+                    <a
+                      href={`/api/invoices?id=${sale.id}&format=json`}
+                      download
+                      aria-label={`Invoice JSON for sale ${sale.id}`}
+                      className="text-xs font-medium text-indigo-700 hover:underline"
+                    >
+                      JSON
+                    </a>
+                  </div>
                 </td>
               </tr>
               {expandedSaleId === sale.id && (
                 <tr className="bg-slate-50">
-                  <td colSpan={6} className="p-3 text-xs text-slate-600">
+                  <td colSpan={7} className="p-3 text-xs text-slate-600">
                     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                       <p><strong>Order date:</strong> {formatDateTime(sale.orderDate)}</p>
                       <p><strong>Customer:</strong> {sale.customer || "—"}</p>
@@ -126,6 +206,8 @@ export default function SalesHistoryTable({
                       <p><strong>Created by:</strong> {sale.createdBy || "—"}</p>
                       <p><strong>Bank account:</strong> {sale.bankAccount || "—"}</p>
                     </div>
+                    <ComplianceSummary sale={sale} />
+                    <BatchTraceability sale={sale} />
                   </td>
                 </tr>
               )}

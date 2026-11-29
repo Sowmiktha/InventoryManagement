@@ -1,11 +1,29 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import BarcodeScanner from "@/components/BarcodeScanner";
+import BatchFields, {
+  makeDefaultBatchSelection,
+  parseBatchSerialNumbers,
+  type BatchSelection,
+} from "@/components/BatchFields";
+import ComplianceFields, {
+  makeDefaultComplianceDetails,
+  type ComplianceDetails,
+} from "@/components/ComplianceFields";
+import { useAuth } from "@/components/AuthProvider";
 import OrderDetailsFields, {
   type OrderDetails,
 } from "@/components/OrderDetailsFields";
+import RequireAuth from "@/components/RequireAuth";
 import SerialBarcodeScanner from "@/components/SerialBarcodeScanner";
 import SalesHistoryTable from "@/components/SalesHistoryTable";
 import {
@@ -27,6 +45,7 @@ type Product = {
 type CartItem = {
   product: Product;
   quantity: number;
+  batch: BatchSelection;
 };
 
 async function fetchProducts(): Promise<Product[]> {
@@ -41,7 +60,7 @@ async function fetchSales(): Promise<Sale[]> {
   return normalizeSales(await response.json());
 }
 
-function makeDefaultOrderDetails(): OrderDetails {
+function makeDefaultOrderDetails(createdBy = "StockPilot"): OrderDetails {
   const now = new Date();
   const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
   const stamp = local.toISOString().slice(0, 16);
@@ -50,7 +69,7 @@ function makeDefaultOrderDetails(): OrderDetails {
     orderDate: stamp,
     customer: "",
     shipDate: stamp.slice(0, 10),
-    createdBy: "StockPilot",
+    createdBy,
     bankAccount: "",
   };
 }
@@ -67,7 +86,32 @@ function orderDetailsForSubmit(details: OrderDetails) {
   };
 }
 
+function complianceForSubmit(details: ComplianceDetails) {
+  const rawRate = details.gstRate.trim();
+  const parsedRate = rawRate === "" ? 0 : Number(rawRate);
+
+  return {
+    gstin: details.gstin.trim(),
+    gstRate: Number.isFinite(parsedRate) ? parsedRate : 0,
+    placeOfSupply: details.placeOfSupply.trim(),
+    invoiceNumber: details.invoiceNumber.trim(),
+    invoiceDate: details.invoiceDate,
+    ewayBillNumber: details.ewayBillNumber.trim(),
+  };
+}
+
 export default function SalesPage() {
+  return (
+    <RequireAuth permission="sales:write">
+      <SalesContent />
+    </RequireAuth>
+  );
+}
+
+function SalesContent() {
+  const { user } = useAuth();
+  const defaultCreatedBy = user?.name || "StockPilot";
+
   const [products, setProducts] = useState<Product[]>([]);
   const [sales, setSales] = useState<Sale[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -83,14 +127,23 @@ export default function SalesPage() {
   const [message, setMessage] = useState("");
   const [completedSaleId, setCompletedSaleId] = useState<number | null>(null);
   const [quantityDrafts, setQuantityDrafts] = useState<Record<number, string>>({});
-  const [orderDetails, setOrderDetails] = useState<OrderDetails>({
-    orderDate: "",
-    customer: "",
-    shipDate: "",
-    createdBy: "",
-    bankAccount: "",
-  });
+  const [orderDetails, setOrderDetails] = useState<OrderDetails>(() =>
+    makeDefaultOrderDetails()
+  );
+  const [compliance, setCompliance] = useState<ComplianceDetails>(() =>
+    makeDefaultComplianceDetails()
+  );
   const [expandedCartItemId, setExpandedCartItemId] = useState<number | null>(null);
+  const createdByTouchedRef = useRef(false);
+
+  useEffect(() => {
+    if (createdByTouchedRef.current) return;
+    setOrderDetails((current) =>
+      current.createdBy === "" || current.createdBy === "StockPilot"
+        ? { ...current, createdBy: defaultCreatedBy }
+        : current
+    );
+  }, [defaultCreatedBy]);
 
   const loadProducts = useCallback(async () => {
     try {
@@ -127,26 +180,11 @@ export default function SalesPage() {
   }, [loadSales]);
 
   useEffect(() => {
-    void (async () => {
-      try {
-        setProducts(await fetchProducts());
-      } catch (loadError) {
-        console.error(loadError);
-        setProductError("Could not load products. Please try again.");
-      } finally {
-        setLoading(false);
-      }
-
-      try {
-        setSales(await fetchSales());
-      } catch (loadError) {
-        console.error(loadError);
-        setSalesError("Could not load sales history.");
-      } finally {
-        setSalesLoading(false);
-      }
-    })();
-  }, []);
+    queueMicrotask(() => {
+      void loadProducts();
+      void loadSales();
+    });
+  }, [loadProducts, loadSales]);
 
   const matchingProducts = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -180,7 +218,7 @@ export default function SalesPage() {
       current.createdBy ||
       current.bankAccount
         ? current
-        : makeDefaultOrderDetails()
+        : makeDefaultOrderDetails(defaultCreatedBy)
     );
   }
 
@@ -213,7 +251,10 @@ export default function SalesPage() {
         );
       }
 
-      return [...currentCart, { product, quantity: 1 }];
+      return [
+        ...currentCart,
+        { product, quantity: 1, batch: makeDefaultBatchSelection() },
+      ];
     });
     setSearch("");
     return true;
@@ -272,6 +313,20 @@ export default function SalesPage() {
     }));
   }
 
+  function updateBatchField(
+    productId: number,
+    field: keyof BatchSelection,
+    value: string
+  ) {
+    setCart((currentCart) =>
+      currentCart.map((item) =>
+        item.product.id === productId
+          ? { ...item, batch: { ...item.batch, [field]: value } }
+          : item
+      )
+    );
+  }
+
   function removeFromCart(productId: number) {
     setCart((currentCart) =>
       currentCart.filter((item) => item.product.id !== productId)
@@ -309,9 +364,12 @@ export default function SalesPage() {
         body: JSON.stringify({
           paymentMethod,
           ...orderDetailsForSubmit(orderDetails),
-          items: cart.map(({ product, quantity }) => ({
+          ...complianceForSubmit(compliance),
+          items: cart.map(({ product, quantity, batch }) => ({
             productId: product.id,
             quantity,
+            batchNumber: batch.batchNumber.trim(),
+            serialNumbers: parseBatchSerialNumbers(batch.serialNumbers),
           })),
         }),
       });
@@ -325,7 +383,9 @@ export default function SalesPage() {
       setQuantityDrafts({});
       setCashReceived("");
       setExpandedCartItemId(null);
-      setOrderDetails(makeDefaultOrderDetails());
+      setOrderDetails(makeDefaultOrderDetails(defaultCreatedBy));
+      createdByTouchedRef.current = false;
+      setCompliance(makeDefaultComplianceDetails());
       setCompletedSaleId(data.sale.id);
       setMessage(`Sale #${data.sale.id} completed successfully.`);
       await Promise.all([loadProducts(), loadSales()]);
@@ -465,7 +525,7 @@ export default function SalesPage() {
             </p>
           ) : (
             <div className="mt-3 divide-y">
-              {cart.map(({ product, quantity }) => {
+              {cart.map(({ product, quantity, batch }) => {
                 const draft = quantityDrafts[product.id] ?? String(quantity);
 
                 return (
@@ -546,18 +606,42 @@ export default function SalesPage() {
                     </div>
 
                     {expandedCartItemId === product.id && (
-                      <div className="mt-3">
-                        <p className="mb-2 text-xs text-slate-500">
+                      <div className="mt-3 space-y-3">
+                        <p className="text-xs text-slate-500">
                           These details apply to the whole sale.
                         </p>
                         <OrderDetailsFields
                           idPrefix={`sale-${product.id}`}
                           value={orderDetails}
-                          onChange={(field, value) =>
+                          onChange={(field, value) => {
+                            if (field === "createdBy") {
+                              createdByTouchedRef.current = true;
+                            }
                             setOrderDetails((current) => ({
                               ...current,
                               [field]: value,
+                            }));
+                          }}
+                        />
+                        <ComplianceFields
+                          idPrefix={`sale-${product.id}-compliance`}
+                          value={compliance}
+                          disabled={saving}
+                          onChange={(field, value) =>
+                            setCompliance((current) => ({
+                              ...current,
+                              [field]: value,
                             }))
+                          }
+                        />
+                        <BatchFields
+                          idPrefix={`sale-${product.id}-batch`}
+                          value={batch}
+                          disabled={saving}
+                          productName={product.name}
+                          quantity={quantity}
+                          onChange={(field, value) =>
+                            updateBatchField(product.id, field, value)
                           }
                         />
                       </div>

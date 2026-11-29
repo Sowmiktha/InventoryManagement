@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import RequireAuth from "@/components/RequireAuth";
 import ReceiptView from "@/components/ReceiptView";
 
 async function ReceiptPageContent({
@@ -7,7 +8,11 @@ async function ReceiptPageContent({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  return <ReceiptView id={id} />;
+  return (
+    <RequireAuth permission="sales:read">
+      <ReceiptView id={id} />
+    </RequireAuth>
+  );
 }
 
 export default function ReceiptPage({

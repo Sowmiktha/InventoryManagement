@@ -12,15 +12,53 @@ type ProductOption = {
 
 type MovementType = "ADD" | "REMOVE";
 
+export type StockAdjustmentFields = {
+  batchNumber?: string;
+  expiryDate?: string;
+  supplier?: string;
+  serialNumbers?: string[];
+};
+
 type Props = {
   products: ProductOption[];
   busy: boolean;
   onAdjust: (
     barcode: string,
     movementType: MovementType,
-    quantity: number
+    quantity: number,
+    fields?: StockAdjustmentFields
   ) => Promise<boolean>;
 };
+
+export function parseSerialNumbers(value: string): string[] {
+  return value
+    .split(/[,\r\n]+/)
+    .map((serial) => serial.trim())
+    .filter(Boolean);
+}
+
+function buildAdjustmentFields(
+  movementType: MovementType,
+  batchNumber: string,
+  expiryDate: string,
+  supplier: string,
+  serialInput: string
+): StockAdjustmentFields | null {
+  const fields: StockAdjustmentFields = {};
+  const trimmedBatch = batchNumber.trim();
+  const trimmedSupplier = supplier.trim();
+  const serialNumbers = parseSerialNumbers(serialInput);
+
+  if (trimmedBatch) fields.batchNumber = trimmedBatch;
+  if (serialNumbers.length > 0) fields.serialNumbers = serialNumbers;
+
+  if (movementType === "ADD") {
+    if (expiryDate) fields.expiryDate = expiryDate;
+    if (trimmedSupplier) fields.supplier = trimmedSupplier;
+  }
+
+  return Object.keys(fields).length > 0 ? fields : null;
+}
 
 export default function StockAdjustmentForm({
   products,
@@ -30,6 +68,10 @@ export default function StockAdjustmentForm({
   const [barcode, setBarcode] = useState("");
   const [movementType, setMovementType] = useState<MovementType>("ADD");
   const [quantity, setQuantity] = useState("1");
+  const [batchNumber, setBatchNumber] = useState("");
+  const [expiryDate, setExpiryDate] = useState("");
+  const [supplier, setSupplier] = useState("");
+  const [serialInput, setSerialInput] = useState("");
   const [error, setError] = useState("");
 
   const barcodedProducts = products.filter((product) => product.barcode);
@@ -54,15 +96,30 @@ export default function StockAdjustmentForm({
     }
 
     setError("");
-    const succeeded = await onAdjust(
-      cleanBarcode,
+    const fields = buildAdjustmentFields(
       movementType,
-      parsedQuantity
+      batchNumber,
+      expiryDate,
+      supplier,
+      serialInput
     );
+
+    const succeeded = fields
+      ? await onAdjust(
+          cleanBarcode,
+          movementType,
+          parsedQuantity,
+          fields
+        )
+      : await onAdjust(cleanBarcode, movementType, parsedQuantity);
 
     if (succeeded) {
       setBarcode("");
       setQuantity("1");
+      setBatchNumber("");
+      setExpiryDate("");
+      setSupplier("");
+      setSerialInput("");
     }
   }
 
@@ -124,9 +181,10 @@ export default function StockAdjustmentForm({
         <select
           id="stock-movement"
           value={movementType}
-          onChange={(event) =>
-            setMovementType(event.target.value as MovementType)
-          }
+          onChange={(event) => {
+            setMovementType(event.target.value as MovementType);
+            setError("");
+          }}
           className="mt-1 block w-full rounded-lg border bg-white p-2.5"
         >
           <option value="ADD">Add stock</option>
@@ -160,6 +218,94 @@ export default function StockAdjustmentForm({
       >
         {busy ? "Updating..." : "Update stock"}
       </button>
+
+      {movementType === "ADD" ? (
+        <fieldset className="grid gap-3 rounded-lg border bg-white p-3 sm:col-span-4 sm:grid-cols-2 lg:grid-cols-4">
+          <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Batch details (optional)
+          </legend>
+          <label className="text-sm font-medium">
+            Batch number
+            <input
+              value={batchNumber}
+              disabled={busy}
+              onChange={(event) => setBatchNumber(event.target.value)}
+              placeholder="e.g. BATCH-2026-01"
+              className="mt-1 block w-full rounded-lg border p-2.5 disabled:opacity-50"
+            />
+          </label>
+          <label className="text-sm font-medium">
+            Expiry date
+            <input
+              type="date"
+              value={expiryDate}
+              disabled={busy}
+              onChange={(event) => setExpiryDate(event.target.value)}
+              className="mt-1 block w-full rounded-lg border p-2.5 disabled:opacity-50"
+            />
+          </label>
+          <label className="text-sm font-medium">
+            Supplier
+            <input
+              value={supplier}
+              disabled={busy}
+              onChange={(event) => setSupplier(event.target.value)}
+              placeholder="Supplier name"
+              className="mt-1 block w-full rounded-lg border p-2.5 disabled:opacity-50"
+            />
+          </label>
+          <div>
+            <label htmlFor="stock-add-serials" className="text-sm font-medium">
+              Serial numbers
+            </label>
+            <textarea
+              id="stock-add-serials"
+              rows={2}
+              value={serialInput}
+              disabled={busy}
+              onChange={(event) => setSerialInput(event.target.value)}
+              placeholder="SN-001, SN-002"
+              className="mt-1 block w-full rounded-lg border p-2.5 disabled:opacity-50"
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              Separate serial numbers with commas or new lines.
+            </p>
+          </div>
+        </fieldset>
+      ) : (
+        <fieldset className="grid gap-3 rounded-lg border bg-white p-3 sm:col-span-4 sm:grid-cols-2">
+          <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Batch removal (optional)
+          </legend>
+          <label className="text-sm font-medium">
+            Batch number
+            <input
+              value={batchNumber}
+              disabled={busy}
+              onChange={(event) => setBatchNumber(event.target.value)}
+              placeholder="Leave blank for FEFO removal"
+              className="mt-1 block w-full rounded-lg border p-2.5 disabled:opacity-50"
+            />
+          </label>
+          <div>
+            <label htmlFor="stock-remove-serials" className="text-sm font-medium">
+              Serial numbers
+            </label>
+            <textarea
+              id="stock-remove-serials"
+              rows={2}
+              value={serialInput}
+              disabled={busy}
+              onChange={(event) => setSerialInput(event.target.value)}
+              placeholder="SN-001, SN-002"
+              className="mt-1 block w-full rounded-lg border p-2.5 disabled:opacity-50"
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              Separate serial numbers with commas or new lines.
+            </p>
+          </div>
+        </fieldset>
+      )}
 
       {error && (
         <p role="alert" className="text-sm text-red-700 sm:col-span-4">

@@ -1,11 +1,22 @@
 import { NextResponse } from "next/server";
 import type { PoolClient } from "pg";
 import pool from "@/lib/db";
+import { AuthError, authorize } from "@/lib/auth";
+import { calculateGst, invoiceNumberForSale } from "@/lib/compliance";
+import { notifyStockChange } from "@/lib/integrations";
 
-type PaymentMethod = "CASH" | "UPI" | "CARD";
 type SaleItemInput = {
   productId: number;
   quantity: number;
+  batchNumber: string | null;
+  serialNumbers: string[];
+};
+
+type BatchAllocation = {
+  batchId: number;
+  batchNumber: string;
+  quantity: number;
+  serials: string[];
 };
 
 class CheckoutError extends Error {
@@ -76,20 +87,191 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export async function GET() {
+function authFailure(error: unknown) {
+  if (error instanceof AuthError) {
+    return NextResponse.json({ error: error.message }, { status: error.status });
+  }
+  return null;
+}
+
+function readSerialNumbers(value: unknown, label: string): string[] {
+  if (value === undefined || value === null || value === "") return [];
+
+  if (!Array.isArray(value)) {
+    throw new CheckoutError(`Please provide valid ${label}`, 400);
+  }
+
+  const serials = value
+    .filter((item): item is string => typeof item === "string")
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+  if (serials.length !== value.length || serials.some((item) => item.length > 150)) {
+    throw new CheckoutError(`Please provide valid ${label}`, 400);
+  }
+
+  if (new Set(serials).size !== serials.length) {
+    throw new CheckoutError(`${label} must be unique`, 400);
+  }
+
+  return serials;
+}
+
+async function allocateBatches(
+  client: PoolClient,
+  saleId: number,
+  productId: number,
+  quantity: number,
+  batchNumber: string | null,
+  serialNumbers: string[]
+): Promise<BatchAllocation[]> {
+  const conditions = [
+    "product_id = $1",
+    "quantity > 0",
+    "(expiry_date IS NULL OR expiry_date >= CURRENT_DATE)",
+  ];
+  const params: unknown[] = [productId];
+
+  if (batchNumber) {
+    params.push(batchNumber);
+    conditions.push(`batch_number = $${params.length}`);
+  }
+
+  const batchResult = await client.query<{
+    id: string;
+    batchNumber: string;
+    quantity: string;
+  }>(
+    `SELECT id, batch_number AS "batchNumber", quantity
+     FROM product_batches
+     WHERE ${conditions.join(" AND ")}
+     ORDER BY expiry_date ASC NULLS LAST, id ASC
+     FOR UPDATE`,
+    params
+  );
+
+  if (serialNumbers.length > 0 && batchResult.rows.length === 0) {
+    throw new CheckoutError(
+      "This product has no tracked batches for the supplied serial numbers",
+      400
+    );
+  }
+
+  if (batchResult.rows.length === 0) return [];
+
+  let remaining = quantity;
+  const allocations: BatchAllocation[] = [];
+
+  for (const row of batchResult.rows) {
+    if (remaining === 0) break;
+    const available = Number(row.quantity);
+    const take = Math.min(remaining, available);
+    if (take <= 0) continue;
+
+    await client.query(
+      `UPDATE product_batches SET quantity = quantity - $1 WHERE id = $2`,
+      [take, row.id]
+    );
+    allocations.push({
+      batchId: Number(row.id),
+      batchNumber: row.batchNumber,
+      quantity: take,
+      serials: [],
+    });
+    remaining -= take;
+  }
+
+  if (remaining > 0) {
+    throw new CheckoutError(
+      batchNumber
+        ? `Not enough stock in batch ${batchNumber}. Only ${quantity - remaining} available.`
+        : "Not enough tracked batch stock available",
+      400
+    );
+  }
+
+  if (serialNumbers.length > 0) {
+    if (serialNumbers.length !== quantity) {
+      throw new CheckoutError(
+        "Provide one serial number for each unit being sold",
+        400
+      );
+    }
+
+    const serialResult = await client.query<{
+      id: string;
+      batchId: string;
+      serialNumber: string;
+    }>(
+      `SELECT id, batch_id AS "batchId", serial_number AS "serialNumber"
+       FROM product_serials
+       WHERE product_id = $1
+         AND status = 'IN_STOCK'
+         AND serial_number = ANY($2::text[])
+       FOR UPDATE`,
+      [productId, serialNumbers]
+    );
+
+    if (serialResult.rows.length !== serialNumbers.length) {
+      throw new CheckoutError(
+        "One or more serial numbers are invalid or already sold",
+        400
+      );
+    }
+
+    const allocatedBatchIds = new Set(allocations.map((item) => item.batchId));
+    const serialsByBatch = new Map<number, string[]>();
+
+    for (const row of serialResult.rows) {
+      const batchId = Number(row.batchId);
+      if (!allocatedBatchIds.has(batchId)) {
+        throw new CheckoutError(
+          "A serial number belongs to a batch that was not selected",
+          400
+        );
+      }
+      serialsByBatch.set(batchId, [
+        ...(serialsByBatch.get(batchId) ?? []),
+        row.serialNumber,
+      ]);
+    }
+
+    for (const allocation of allocations) {
+      allocation.serials = serialsByBatch.get(allocation.batchId) ?? [];
+    }
+
+    await client.query(
+      `UPDATE product_serials
+       SET status = 'SOLD', sold_sale_id = $1
+       WHERE id = ANY($2::bigint[])`,
+      [saleId, serialResult.rows.map((row) => row.id)]
+    );
+  }
+
+  return allocations;
+}
+
+export async function GET(request: Request) {
+  const denied = authFailure(
+    (() => {
+      try {
+        authorize(request, "sales:read");
+        return null;
+      } catch (error) {
+        return error;
+      }
+    })()
+  );
+  if (denied) return denied;
+
   try {
     const result = await pool.query(`
       WITH recent_sales AS (
         SELECT
-          id,
-          total_amount,
-          payment_method,
-          created_at,
-          order_date,
-          customer,
-          ship_date,
-          created_by,
-          bank_account
+          id, total_amount, payment_method, created_at,
+          order_date, customer, ship_date, created_by, bank_account,
+          invoice_number, gstin, gst_rate, taxable_amount,
+          cgst, sgst, igst, eway_bill_number, place_of_supply, invoice_date
         FROM sales
         ORDER BY created_at DESC NULLS LAST, id DESC
         LIMIT 50
@@ -104,6 +286,17 @@ export async function GET() {
         s.ship_date::text AS "shipDate",
         s.created_by AS "createdBy",
         s.bank_account AS "bankAccount",
+        s.invoice_number AS "invoiceNumber",
+        s.gstin,
+        s.gst_rate AS "gstRate",
+        s.taxable_amount AS "taxableAmount",
+        s.cgst,
+        s.sgst,
+        s.igst,
+        s.eway_bill_number AS "ewayBillNumber",
+        s.place_of_supply AS "placeOfSupply",
+        s.invoice_date::text AS "invoiceDate",
+        si.id AS "saleItemId",
         si.product_name AS "productName",
         si.quantity,
         si.price_at_sale AS "priceAtSale",
@@ -113,58 +306,93 @@ export async function GET() {
       ORDER BY s.created_at DESC NULLS LAST, s.id DESC, si.id
     `);
 
-    type SaleHistory = {
-      id: number;
-      totalAmount: number;
-      paymentMethod: PaymentMethod;
-      createdAt: Date | null;
-      orderDate: Date | null;
-      customer: string | null;
-      shipDate: string | null;
-      createdBy: string | null;
-      bankAccount: string | null;
-      items: {
-        productName: string;
+    type SaleItemRow = {
+      saleItemId: number;
+      productName: string;
+      quantity: number;
+      priceAtSale: number;
+      subtotal: number;
+      batches: {
+        batchNumber: string;
         quantity: number;
-        priceAtSale: number;
-        subtotal: number;
+        serialNumbers: string[];
+        expiryDate: string | null;
       }[];
     };
 
-    const sales: SaleHistory[] = [];
-    const salesById = new Map<number, SaleHistory>();
+    type SaleRow = {
+      id: number;
+      [key: string]: unknown;
+      items: SaleItemRow[];
+    };
+
+    const sales: SaleRow[] = [];
+    const salesById = new Map<number, SaleRow>();
 
     for (const row of result.rows) {
-      let sale = salesById.get(row.id);
-
+      let sale: SaleRow | undefined = salesById.get(Number(row.id));
       if (!sale) {
-        sale = {
-          id: row.id,
-          totalAmount: Number(row.totalAmount),
-          paymentMethod: row.paymentMethod,
-          createdAt: row.createdAt,
-          orderDate: row.orderDate,
-          customer: row.customer,
-          shipDate: row.shipDate,
-          createdBy: row.createdBy,
-          bankAccount: row.bankAccount,
-          items: [],
-        };
-        salesById.set(sale.id, sale);
-        sales.push(sale);
+        const created: SaleRow = { ...row, id: Number(row.id), items: [] };
+        salesById.set(created.id, created);
+        sales.push(created);
+        sale = created;
       }
+      if (!sale || row.productName === null) continue;
 
-      if (row.productName !== null) {
-        sale.items.push({
-          productName: row.productName,
-          quantity: row.quantity,
-          priceAtSale: Number(row.priceAtSale),
-          subtotal: Number(row.subtotal),
+      sale.items.push({
+        saleItemId: Number(row.saleItemId),
+        productName: row.productName,
+        quantity: Number(row.quantity),
+        priceAtSale: Number(row.priceAtSale),
+        subtotal: Number(row.subtotal),
+        batches: [],
+      });
+    }
+
+    const saleItemIds = sales.flatMap((sale) =>
+      sale.items.map((item) => item.saleItemId)
+    );
+    const itemsById = new Map(
+      sales.flatMap((sale) => sale.items.map((item) => [item.saleItemId, item] as const))
+    );
+
+    if (saleItemIds.length > 0) {
+      const batchResult = await pool.query(
+        `SELECT
+           sib.sale_item_id AS "saleItemId",
+           pb.batch_number AS "batchNumber",
+           pb.expiry_date::text AS "expiryDate",
+           sib.quantity,
+           sib.serial_numbers AS "serialNumbers"
+         FROM sale_item_batches sib
+         JOIN product_batches pb ON pb.id = sib.batch_id
+         WHERE sib.sale_item_id = ANY($1::bigint[])
+         ORDER BY pb.batch_number`,
+        [saleItemIds]
+      );
+
+      for (const row of batchResult.rows) {
+        itemsById.get(Number(row.saleItemId))?.batches.push({
+          batchNumber: row.batchNumber,
+          quantity: Number(row.quantity),
+          serialNumbers: Array.isArray(row.serialNumbers) ? row.serialNumbers : [],
+          expiryDate: row.expiryDate,
         });
       }
     }
 
-    return NextResponse.json(sales);
+    return NextResponse.json(
+      sales.map((sale) => ({
+        ...sale,
+        items: sale.items.map((item) => ({
+          productName: item.productName,
+          quantity: item.quantity,
+          priceAtSale: item.priceAtSale,
+          subtotal: item.subtotal,
+          batches: item.batches,
+        })),
+      }))
+    );
   } catch (error) {
     console.error("Fetch sales error:", error);
     return NextResponse.json(
@@ -175,6 +403,15 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  let user;
+  try {
+    user = authorize(request, "sales:write");
+  } catch (error) {
+    const denied = authFailure(error);
+    if (denied) return denied;
+    throw error;
+  }
+
   let body: unknown;
 
   try {
@@ -209,48 +446,68 @@ export async function POST(request: Request) {
   const items: SaleItemInput[] = [];
   const seenProductIds = new Set<number>();
 
-  for (const value of body.items) {
-    if (!isRecord(value)) {
-      return NextResponse.json(
-        { error: "Invalid product in sale" },
-        { status: 400 }
-      );
+  try {
+    for (const value of body.items) {
+      if (!isRecord(value)) {
+        throw new CheckoutError("Invalid product in sale", 400);
+      }
+
+      const productId = Number(value.productId);
+      const quantity = Number(value.quantity);
+
+      if (
+        !Number.isInteger(productId) ||
+        productId <= 0 ||
+        !Number.isInteger(quantity) ||
+        quantity <= 0 ||
+        seenProductIds.has(productId)
+      ) {
+        throw new CheckoutError(
+          "Each product must have a unique ID and a valid quantity",
+          400
+        );
+      }
+
+      seenProductIds.add(productId);
+      items.push({
+        productId,
+        quantity,
+        batchNumber: optionalText(value.batchNumber, "batch number", 100),
+        serialNumbers: readSerialNumbers(value.serialNumbers, "serial numbers"),
+      });
     }
-
-    const productId = Number(value.productId);
-    const quantity = Number(value.quantity);
-
-    if (
-      !Number.isInteger(productId) ||
-      productId <= 0 ||
-      !Number.isInteger(quantity) ||
-      quantity <= 0 ||
-      seenProductIds.has(productId)
-    ) {
-      return NextResponse.json(
-        { error: "Each product must have a unique ID and a valid quantity" },
-        { status: 400 }
-      );
+  } catch (error) {
+    if (error instanceof CheckoutError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
     }
-
-    seenProductIds.add(productId);
-    items.push({ productId, quantity });
+    throw error;
   }
 
   let client: PoolClient | null = null;
   let transactionStarted = false;
-  let orderDate: string | null = null;
-  let customer: string | null = null;
-  let shipDate: string | null = null;
-  let createdBy: string | null = null;
-  let bankAccount: string | null = null;
 
   try {
-    orderDate = optionalTimestamp(body.orderDate, "order date");
-    customer = optionalText(body.customer, "customer");
-    shipDate = optionalDate(body.shipDate, "ship date");
-    createdBy = optionalText(body.createdBy, "created by");
-    bankAccount = optionalText(body.bankAccount, "bank account");
+    const orderDate = optionalTimestamp(body.orderDate, "order date");
+    const customer = optionalText(body.customer, "customer");
+    const shipDate = optionalDate(body.shipDate, "ship date");
+    const createdBy = optionalText(body.createdBy, "created by") || user.name;
+    const bankAccount = optionalText(body.bankAccount, "bank account");
+    const invoiceNumberInput = optionalText(body.invoiceNumber, "invoice number", 50);
+    const gstinInput = optionalText(body.gstin, "GSTIN", 20)?.toUpperCase() ?? null;
+    const ewayBillNumber = optionalText(body.ewayBillNumber, "e-way bill number", 50);
+    const placeOfSupply = optionalText(body.placeOfSupply, "place of supply", 100)?.toUpperCase() ?? null;
+    const invoiceDate = optionalDate(body.invoiceDate, "invoice date");
+
+    if (gstinInput && !/^[0-9]{2}[A-Z0-9]{1,20}$/.test(gstinInput)) {
+      throw new CheckoutError("Please enter a valid GSTIN", 400);
+    }
+
+    const rawGstRate = body.gstRate === undefined || body.gstRate === null || body.gstRate === ""
+      ? 0
+      : Number(body.gstRate);
+    if (!Number.isFinite(rawGstRate) || rawGstRate < 0 || rawGstRate > 100) {
+      throw new CheckoutError("Please enter a valid GST rate", 400);
+    }
 
     client = await pool.connect();
     await client.query("BEGIN");
@@ -262,11 +519,11 @@ export async function POST(request: Request) {
       name: string;
       price: string;
       quantity: number;
+      costPrice: string | null;
     }>(
-      `SELECT id, name, price::text AS price, quantity
+      `SELECT id, name, price::text AS price, quantity, cost_price::text AS "costPrice"
        FROM products
-       WHERE id = ANY($1::int[])
-       AND is_active = TRUE
+       WHERE id = ANY($1::int[]) AND is_active = TRUE
        ORDER BY id
        FOR UPDATE`,
       [productIds]
@@ -299,111 +556,197 @@ export async function POST(request: Request) {
     const saleResult = await client.query<{
       id: number;
       createdAt: Date | null;
-      orderDate: Date | null;
-      customer: string | null;
-      shipDate: string | null;
-      createdBy: string | null;
-      bankAccount: string | null;
     }>(
       `INSERT INTO sales
-         (total_amount, payment_method, order_date, customer, ship_date, created_by, bank_account)
-       VALUES (0, $1, $2, $3, $4, $5, $6)
-       RETURNING
-         id,
-         created_at AS "createdAt",
-         order_date AS "orderDate",
-         customer,
-         ship_date AS "shipDate",
-         created_by AS "createdBy",
-         bank_account AS "bankAccount"`,
-      [paymentMethod, orderDate, customer, shipDate, createdBy, bankAccount]
+         (total_amount, payment_method, order_date, customer, ship_date, created_by, bank_account,
+          invoice_number, gstin, gst_rate, eway_bill_number, place_of_supply, invoice_date)
+       VALUES (0, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+       RETURNING id, created_at AS "createdAt"`,
+      [
+        paymentMethod,
+        orderDate,
+        customer,
+        shipDate,
+        createdBy,
+        bankAccount,
+        invoiceNumberInput,
+        gstinInput,
+        rawGstRate,
+        ewayBillNumber,
+        placeOfSupply,
+        invoiceDate,
+      ]
     );
     const sale = {
-      ...saleResult.rows[0],
       id: Number(saleResult.rows[0].id),
+      createdAt: saleResult.rows[0].createdAt,
     };
+
     const saleItems: {
       productName: string;
       quantity: number;
       priceAtSale: number;
+      costAtSale: number | null;
       subtotal: number;
+      batches: {
+        batchNumber: string;
+        quantity: number;
+        serialNumbers: string[];
+        expiryDate: string | null;
+      }[];
     }[] = [];
+    const changedProducts: { id: number; name: string; quantity: number }[] = [];
 
     for (const item of items) {
       const product = productsById.get(item.productId)!;
 
       const saleItemResult = await client.query<{
+        id: number;
         productName: string;
         quantity: number;
         priceAtSale: string;
+        costAtSale: string | null;
         subtotal: string;
       }>(
         `INSERT INTO sale_items
-          (sale_id, product_id, product_name, quantity, price_at_sale, subtotal)
-         
-VALUES ($1, $2, $3, $4::integer, $5::numeric, ($5::numeric * $4::integer))
-
+           (sale_id, product_id, product_name, quantity, price_at_sale, cost_at_sale, subtotal)
+         VALUES ($1, $2, $3, $4::integer, $5::numeric, $6::numeric, ($5::numeric * $4::integer))
          RETURNING
-          product_name AS "productName",
-          quantity,
-          price_at_sale AS "priceAtSale",
-          subtotal`,
-        [sale.id, product.id, product.name, item.quantity, product.price]
+           id,
+           product_name AS "productName",
+           quantity,
+           price_at_sale AS "priceAtSale",
+           cost_at_sale AS "costAtSale",
+           subtotal`,
+        [
+          sale.id,
+          product.id,
+          product.name,
+          item.quantity,
+          product.price,
+          product.costPrice ?? null,
+        ]
       );
       const saleItem = saleItemResult.rows[0];
 
+      const allocations = await allocateBatches(
+        client,
+        sale.id,
+        product.id,
+        item.quantity,
+        item.batchNumber,
+        item.serialNumbers
+      );
+
+      if (saleItem.id) {
+        for (const allocation of allocations) {
+          await client.query(
+            `INSERT INTO sale_item_batches (sale_item_id, batch_id, quantity, serial_numbers)
+             VALUES ($1, $2, $3, $4::text[])`,
+            [
+              saleItem.id,
+              allocation.batchId,
+              allocation.quantity,
+              allocation.serials,
+            ]
+          );
+        }
+      }
+
       saleItems.push({
         productName: saleItem.productName,
-        quantity: saleItem.quantity,
+        quantity: Number(saleItem.quantity),
         priceAtSale: Number(saleItem.priceAtSale),
+        costAtSale:
+          saleItem.costAtSale === null || saleItem.costAtSale === undefined
+            ? null
+            : Number(saleItem.costAtSale),
         subtotal: Number(saleItem.subtotal),
+        batches: allocations.map((allocation) => ({
+          batchNumber: allocation.batchNumber,
+          quantity: allocation.quantity,
+          serialNumbers: allocation.serials,
+          expiryDate: null,
+        })),
       });
 
-      await client.query(
-        `UPDATE products
-         SET quantity = quantity - $1
-         WHERE id = $2`,
-        [item.quantity, product.id]
-      );
+      const newQuantity = product.quantity - item.quantity;
+      await client.query(`UPDATE products SET quantity = $1 WHERE id = $2`, [
+        newQuantity,
+        product.id,
+      ]);
 
       await client.query(
         `INSERT INTO inventory_movements
-          (product_id, movement_type, quantity, sale_id)
-         VALUES ($1, 'REMOVE', $2, $3)`,
-        [product.id, item.quantity, sale.id]
+           (product_id, movement_type, quantity, sale_id, performed_by)
+         VALUES ($1, 'REMOVE', $2, $3, $4)`,
+        [product.id, item.quantity, sale.id, user.email]
       );
+
+      changedProducts.push({ id: product.id, name: product.name, quantity: newQuantity });
     }
 
     const totalResult = await client.query<{ totalAmount: string }>(
       `SELECT COALESCE(SUM(subtotal), 0)::text AS "totalAmount"
-       FROM sale_items
-       WHERE sale_id = $1`,
+       FROM sale_items WHERE sale_id = $1`,
       [sale.id]
     );
-    const totalAmount = totalResult.rows[0].totalAmount;
+    const totalAmount = Number(totalResult.rows[0].totalAmount);
+    const gst = calculateGst(totalAmount, rawGstRate, placeOfSupply);
+    const invoiceNumber =
+      invoiceNumberInput || invoiceNumberForSale(sale.id, new Date(invoiceDate || Date.now()));
 
     await client.query(
       `UPDATE sales
-       SET total_amount = $1::numeric
-       WHERE id = $2`,
-      [totalAmount, sale.id]
+       SET total_amount = $1::numeric,
+           invoice_number = $2,
+           taxable_amount = $3::numeric,
+           cgst = $4::numeric,
+           sgst = $5::numeric,
+           igst = $6::numeric
+       WHERE id = $7`,
+      [
+        totalAmount,
+        invoiceNumber,
+        gst.taxableAmount,
+        gst.cgst,
+        gst.sgst,
+        gst.igst,
+        sale.id,
+      ]
     );
 
     await client.query("COMMIT");
     transactionStarted = false;
 
+    void Promise.all(
+      changedProducts.map((product) =>
+        notifyStockChange(product.id, product.name, product.quantity)
+      )
+    );
+
     return NextResponse.json(
       {
         sale: {
           id: sale.id,
-          totalAmount: Number(totalAmount),
+          totalAmount,
           paymentMethod,
           createdAt: sale.createdAt,
-          orderDate: sale.orderDate,
-          customer: sale.customer,
-          shipDate: sale.shipDate,
-          createdBy: sale.createdBy,
-          bankAccount: sale.bankAccount,
+          orderDate,
+          customer,
+          shipDate,
+          createdBy,
+          bankAccount,
+          invoiceNumber,
+          gstin: gstinInput,
+          gstRate: rawGstRate,
+          taxableAmount: gst.taxableAmount,
+          cgst: gst.cgst,
+          sgst: gst.sgst,
+          igst: gst.igst,
+          ewayBillNumber,
+          placeOfSupply,
+          invoiceDate,
           items: saleItems,
         },
       },

@@ -1,0 +1,15 @@
+CREATE TABLE IF NOT EXISTS users (
+  id BIGSERIAL PRIMARY KEY,
+  email VARCHAR(255) NOT NULL UNIQUE,
+  full_name VARCHAR(150) NOT NULL,
+  password_hash TEXT NOT NULL,
+  role VARCHAR(20) NOT NULL CHECK (role IN ('STAFF', 'SUPERVISOR', 'ADMIN')),
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_login_at TIMESTAMPTZ
+);
+
+ALTER TABLE inventory_movements
+  ADD COLUMN IF NOT EXISTS performed_by VARCHAR(150);
+
+CREATE INDEX IF NOT EXISTS idx_users_active_email ON users (is_active, email);

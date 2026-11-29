@@ -94,4 +94,82 @@ describe("StockAdjustmentForm", () => {
     const button = screen.getByRole("button", { name: "Updating..." }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
   });
+
+  it("sends batch, expiry, supplier and parsed serial numbers for additions", async () => {
+    const onAdjust = vi.fn(async () => true);
+
+    render(
+      <StockAdjustmentForm
+        products={products}
+        busy={false}
+        onAdjust={onAdjust}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText("Barcode"), {
+      target: { value: "ACC-MOUSE-001" },
+    });
+    fireEvent.change(screen.getByLabelText("Quantity"), {
+      target: { value: "2" },
+    });
+    fireEvent.change(screen.getByLabelText("Batch number"), {
+      target: { value: "  BATCH-26  " },
+    });
+    fireEvent.change(screen.getByLabelText("Expiry date"), {
+      target: { value: "2027-06-30" },
+    });
+    fireEvent.change(screen.getByLabelText("Supplier"), {
+      target: { value: "  Acme Supplies  " },
+    });
+    fireEvent.change(screen.getByLabelText("Serial numbers"), {
+      target: { value: "SN-1,\n SN-2\nSN-3" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Update stock" }));
+
+    await waitFor(() =>
+      expect(onAdjust).toHaveBeenCalledWith("ACC-MOUSE-001", "ADD", 2, {
+        batchNumber: "BATCH-26",
+        expiryDate: "2027-06-30",
+        supplier: "Acme Supplies",
+        serialNumbers: ["SN-1", "SN-2", "SN-3"],
+      })
+    );
+  });
+
+  it("only sends batch and serial constraints for removals", async () => {
+    const onAdjust = vi.fn(async () => true);
+
+    render(
+      <StockAdjustmentForm
+        products={products}
+        busy={false}
+        onAdjust={onAdjust}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText("Movement"), {
+      target: { value: "REMOVE" },
+    });
+    expect(screen.queryByLabelText("Expiry date")).toBeNull();
+    expect(screen.queryByLabelText("Supplier")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Barcode"), {
+      target: { value: "ACC-MOUSE-001" },
+    });
+    fireEvent.change(screen.getByLabelText("Batch number"), {
+      target: { value: "BATCH-26" },
+    });
+    fireEvent.change(screen.getByLabelText("Serial numbers"), {
+      target: { value: "SN-1, SN-2" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Update stock" }));
+
+    await waitFor(() =>
+      expect(onAdjust).toHaveBeenCalledWith("ACC-MOUSE-001", "REMOVE", 1, {
+        batchNumber: "BATCH-26",
+        serialNumbers: ["SN-1", "SN-2"],
+      })
+    );
+  });
 });

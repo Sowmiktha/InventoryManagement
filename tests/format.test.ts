@@ -17,18 +17,30 @@ const camelCaseSales = [
     shipDate: "2026-11-26",
     createdBy: "Anita",
     bankAccount: "SBI ****9876",
+    invoiceNumber: "SP-2026-00002",
+    gstin: "27ABCDE1234F1Z5",
+    gstRate: 18,
+    taxableAmount: 211.86,
+    cgst: 19.07,
+    sgst: 19.07,
+    igst: 0,
+    ewayBillNumber: "EW-2",
+    placeOfSupply: "27",
+    invoiceDate: "2026-11-25",
     items: [
       {
         productName: "Keyboard",
         quantity: 2,
         priceAtSale: 100,
         subtotal: 200,
+        batches: [],
       },
       {
         productName: "Mouse",
         quantity: 1,
         priceAtSale: 50,
         subtotal: 50,
+        batches: [],
       },
     ],
   },
@@ -45,12 +57,23 @@ const snakeCaseSales = [
     ship_date: "2026-11-27",
     created_by: "Ravi",
     bank_account: "ICICI ****4321",
+    invoice_number: "SP-2026-00001",
+    gstin: "24ABCDE1234F1Z5",
+    gst_rate: "12",
+    taxable_amount: "107.14",
+    cgst: 0,
+    sgst: 0,
+    igst: "12.86",
+    eway_bill_number: "EW-1",
+    place_of_supply: "24",
+    invoice_date: "2026-11-26",
     items: [
       {
         productName: "Mouse",
         quantity: 2,
         price: "60",
         subtotal: "120",
+        batches: [],
       },
     ],
   },
@@ -71,12 +94,24 @@ describe("normalizeSales", () => {
     expect(sale.totalAmount).toBe(250);
     expect(sale.paymentMethod).toBe("UPI");
     expect(sale.items).toHaveLength(2);
-    expect(sale.items[0].productName).toBe("Keyboard");
+    expect(sale.items[0]).toEqual({
+      productName: "Keyboard",
+      quantity: 2,
+      priceAtSale: 100,
+      costAtSale: null,
+      subtotal: 200,
+      batches: [],
+    });
     expect(sale.orderDate).toBe("2026-11-24T10:00:00.000Z");
     expect(sale.customer).toBe("Meera");
     expect(sale.shipDate).toBe("2026-11-26");
     expect(sale.createdBy).toBe("Anita");
     expect(sale.bankAccount).toBe("SBI ****9876");
+    expect(sale.invoiceNumber).toBe("SP-2026-00002");
+    expect(sale.gstin).toBe("27ABCDE1234F1Z5");
+    expect(sale.gstRate).toBe(18);
+    expect(sale.cgst).toBe(19.07);
+    expect(sale.ewayBillNumber).toBe("EW-2");
   });
 
   it("normalises snake_case sales from /api/sales-history", () => {
@@ -90,12 +125,55 @@ describe("normalizeSales", () => {
     expect(sale.shipDate).toBe("2026-11-27");
     expect(sale.createdBy).toBe("Ravi");
     expect(sale.bankAccount).toBe("ICICI ****4321");
+    expect(sale.invoiceNumber).toBe("SP-2026-00001");
+    expect(sale.gstRate).toBe(12);
+    expect(sale.taxableAmount).toBe(107.14);
+    expect(sale.igst).toBe(12.86);
+    expect(sale.placeOfSupply).toBe("24");
     expect(sale.items[0]).toEqual({
       productName: "Mouse",
       quantity: 2,
       priceAtSale: 60,
+      costAtSale: null,
       subtotal: 120,
+      batches: [],
     });
+  });
+
+  it("normalises batch traceability on sale items", () => {
+    const [sale] = normalizeSales([
+      {
+        id: 3,
+        totalAmount: 200,
+        paymentMethod: "CARD",
+        items: [
+          {
+            productName: "Phone",
+            quantity: 2,
+            priceAtSale: 100,
+            subtotal: 200,
+            batches: [
+              {
+                batchNumber: "B-1",
+                quantity: 2,
+                serial_numbers: ["SN-1", "SN-2"],
+                expiry_date: "2027-01-31",
+              },
+              { batchNumber: "", quantity: 1 },
+            ],
+          },
+        ],
+      },
+    ]);
+
+    expect(sale.items[0].batches).toEqual([
+      {
+        batchNumber: "B-1",
+        quantity: 2,
+        serialNumbers: ["SN-1", "SN-2"],
+        expiryDate: "2027-01-31",
+      },
+    ]);
   });
 
   it("ignores empty json aggregates and invalid rows", () => {
@@ -126,6 +204,69 @@ describe("buildReport", () => {
       quantity: 2,
       revenue: 200,
     });
+  });
+
+  it("calculates tax-exclusive profit and groups it by month", () => {
+    const sales = normalizeSales([
+      {
+        id: 11,
+        totalAmount: 118,
+        taxableAmount: 100,
+        gstRate: 18,
+        createdAt: "2026-11-29T10:00:00.000Z",
+        paymentMethod: "CASH",
+        items: [
+          {
+            productName: "Keyboard",
+            quantity: 2,
+            priceAtSale: 50,
+            costAtSale: 30,
+            subtotal: 100,
+          },
+        ],
+      },
+      {
+        id: 12,
+        totalAmount: 59,
+        taxableAmount: 50,
+        gstRate: 18,
+        createdAt: "2026-11-28T10:00:00.000Z",
+        paymentMethod: "UPI",
+        items: [
+          {
+            productName: "Mouse",
+            quantity: 1,
+            priceAtSale: 50,
+            costAtSale: 70,
+            subtotal: 50,
+          },
+        ],
+      },
+      {
+        id: 13,
+        totalAmount: 200,
+        createdAt: "2026-11-27T10:00:00.000Z",
+        paymentMethod: "CARD",
+        items: [
+          { productName: "Untracked", quantity: 1, priceAtSale: 200, subtotal: 200 },
+        ],
+      },
+    ]);
+    const report = buildReport(
+      sales,
+      0,
+      new Date("2026-11-30T12:00:00.000Z")
+    );
+
+    expect(report.netRevenue).toBe(350);
+    expect(report.totalCost).toBe(130);
+    expect(report.grossProfit).toBe(20);
+    expect(report.costTrackedSales).toBe(2);
+    expect(report.profitLoss).toHaveLength(1);
+    expect(report.profitLoss[0].revenue).toBe(150);
+    expect(report.profitLoss[0].cost).toBe(130);
+    expect(report.profitLoss[0].profit).toBe(20);
+    expect(report.profitLoss[0].sales).toBe(2);
   });
 });
 

@@ -2,7 +2,11 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
-import StockAdjustmentForm from "@/components/StockAdjustmentForm";
+import LowStockPanel from "@/components/LowStockPanel";
+import RequireAuth from "@/components/RequireAuth";
+import StockAdjustmentForm, {
+  type StockAdjustmentFields,
+} from "@/components/StockAdjustmentForm";
 import { formatCurrency, formatDateTime } from "@/lib/format";
 
 type Product = {
@@ -11,7 +15,11 @@ type Product = {
   category: string;
   quantity: number;
   minimumStock: number;
+  reorderPoint: number;
+  maxStock: number;
+  leadTimeDays: number;
   price: number;
+  costPrice: number | null;
   barcode: string | null;
 };
 
@@ -38,7 +46,19 @@ async function fetchHistory(): Promise<Movement[]> {
   return response.json();
 }
 
+function reorderThreshold(product: Product): number {
+  return product.reorderPoint > 0 ? product.reorderPoint : product.minimumStock;
+}
+
 export default function Home() {
+  return (
+    <RequireAuth permission="products:read">
+      <Dashboard />
+    </RequireAuth>
+  );
+}
+
+function Dashboard() {
   const [products, setProducts] = useState<Product[]>([]);
   const [history, setHistory] = useState<Movement[]>([]);
   const [loading, setLoading] = useState(true);
@@ -54,18 +74,27 @@ export default function Home() {
   const [showForm, setShowForm] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [editSaving, setEditSaving] = useState(false);
+  const [alertsVersion, setAlertsVersion] = useState(0);
 
   const [name, setName] = useState("");
   const [category, setCategory] = useState("Electronics");
   const [quantity, setQuantity] = useState("10");
   const [minimum, setMinimum] = useState("5");
+  const [reorderPoint, setReorderPoint] = useState("0");
+  const [maxStock, setMaxStock] = useState("0");
+  const [leadTimeDays, setLeadTimeDays] = useState("0");
   const [price, setPrice] = useState("100");
+  const [costPrice, setCostPrice] = useState("");
   const [barcode, setBarcode] = useState("");
 
   const [editName, setEditName] = useState("");
   const [editCategory, setEditCategory] = useState("Electronics");
   const [editMinimum, setEditMinimum] = useState("5");
+  const [editReorderPoint, setEditReorderPoint] = useState("0");
+  const [editMaxStock, setEditMaxStock] = useState("0");
+  const [editLeadTimeDays, setEditLeadTimeDays] = useState("0");
   const [editPrice, setEditPrice] = useState("100");
+  const [editCostPrice, setEditCostPrice] = useState("");
   const [editBarcode, setEditBarcode] = useState("");
 
   const loadProducts = useCallback(async () => {
@@ -103,29 +132,39 @@ export default function Home() {
   }, [loadHistory]);
 
   useEffect(() => {
-    void (async () => {
-      try {
-        setProducts(await fetchProducts());
-      } catch (error) {
-        console.error(error);
-        setProductError("Could not load products from the database.");
-      } finally {
-        setLoading(false);
-      }
-
-      try {
-        setHistory(await fetchHistory());
-      } catch (error) {
-        console.error(error);
-        setHistoryError("Could not load stock movement history.");
-      } finally {
-        setHistoryLoading(false);
-      }
-    })();
-  }, []);
+    queueMicrotask(() => {
+      void loadProducts();
+      void loadHistory();
+    });
+  }, [loadProducts, loadHistory]);
 
   async function addProduct(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
+    const nextPrice = Number(price);
+    const nextCostPrice = costPrice.trim() === "" ? null : Number(costPrice);
+    const nextQuantity = Number(quantity);
+    const nextMinimum = Number(minimum);
+    const nextReorderPoint = Number(reorderPoint);
+    const nextMaxStock = Number(maxStock);
+    const nextLeadTimeDays = Number(leadTimeDays);
+
+    if (
+      !Number.isFinite(nextPrice) ||
+      nextPrice < 0 ||
+      (nextCostPrice !== null &&
+        (!Number.isFinite(nextCostPrice) || nextCostPrice < 0)) ||
+      [nextQuantity, nextMinimum, nextReorderPoint, nextMaxStock, nextLeadTimeDays].some(
+        (value) => !Number.isInteger(value) || value < 0
+      )
+    ) {
+      setNotice({
+        kind: "error",
+        text: "Enter a valid price and whole-number stock thresholds.",
+      });
+      return;
+    }
+
     setSaving(true);
     setNotice(null);
 
@@ -136,9 +175,13 @@ export default function Home() {
         body: JSON.stringify({
           name,
           category,
-          quantity: Number(quantity),
-          minimumStock: Number(minimum),
-          price: Number(price),
+          quantity: nextQuantity,
+          minimumStock: nextMinimum,
+          reorderPoint: nextReorderPoint,
+          maxStock: nextMaxStock,
+          leadTimeDays: nextLeadTimeDays,
+          price: nextPrice,
+          costPrice: nextCostPrice,
           barcode: barcode.trim(),
         }),
       });
@@ -152,7 +195,11 @@ export default function Home() {
       setCategory("Electronics");
       setQuantity("10");
       setMinimum("5");
+      setReorderPoint("0");
+      setMaxStock("0");
+      setLeadTimeDays("0");
       setPrice("100");
+      setCostPrice("");
       setBarcode("");
       setShowForm(false);
       setNotice({
@@ -160,6 +207,7 @@ export default function Home() {
         text: `${data.name || name} added successfully.`,
       });
       await loadProducts();
+      setAlertsVersion((current) => current + 1);
     } catch (error) {
       setNotice({
         kind: "error",
@@ -174,8 +222,12 @@ export default function Home() {
     setEditingProduct(product);
     setEditName(product.name);
     setEditCategory(product.category);
-    setEditMinimum(String(product.minimumStock));
+    setEditMinimum(String(product.minimumStock ?? 0));
+    setEditReorderPoint(String(product.reorderPoint ?? 0));
+    setEditMaxStock(String(product.maxStock ?? 0));
+    setEditLeadTimeDays(String(product.leadTimeDays ?? 0));
     setEditPrice(String(product.price));
+    setEditCostPrice(product.costPrice === null ? "" : String(product.costPrice));
     setEditBarcode(product.barcode ?? "");
     setShowForm(false);
     setNotice(null);
@@ -190,17 +242,24 @@ export default function Home() {
     if (!editingProduct) return;
 
     const nextPrice = Number(editPrice);
+    const nextCostPrice = editCostPrice.trim() === "" ? null : Number(editCostPrice);
     const nextMinimum = Number(editMinimum);
+    const nextReorderPoint = Number(editReorderPoint);
+    const nextMaxStock = Number(editMaxStock);
+    const nextLeadTimeDays = Number(editLeadTimeDays);
 
     if (
       !Number.isFinite(nextPrice) ||
       nextPrice < 0 ||
-      !Number.isInteger(nextMinimum) ||
-      nextMinimum < 0
+      (nextCostPrice !== null &&
+        (!Number.isFinite(nextCostPrice) || nextCostPrice < 0)) ||
+      [nextMinimum, nextReorderPoint, nextMaxStock, nextLeadTimeDays].some(
+        (value) => !Number.isInteger(value) || value < 0
+      )
     ) {
       setNotice({
         kind: "error",
-        text: "Enter a valid price and minimum stock.",
+        text: "Enter a valid price and whole-number stock thresholds.",
       });
       return;
     }
@@ -217,7 +276,11 @@ export default function Home() {
           name: editName.trim(),
           category: editCategory,
           minimumStock: nextMinimum,
+          reorderPoint: nextReorderPoint,
+          maxStock: nextMaxStock,
+          leadTimeDays: nextLeadTimeDays,
           price: nextPrice,
+          costPrice: nextCostPrice,
           barcode: editBarcode.trim(),
         }),
       });
@@ -237,6 +300,7 @@ export default function Home() {
         kind: "success",
         text: `${data.name || editName.trim()} updated successfully.`,
       });
+      setAlertsVersion((current) => current + 1);
     } catch (error) {
       setNotice({
         kind: "error",
@@ -250,20 +314,34 @@ export default function Home() {
   async function adjustStock(
     stockBarcode: string,
     movementType: "ADD" | "REMOVE",
-    stockQuantity: number
+    stockQuantity: number,
+    fields?: StockAdjustmentFields
   ): Promise<boolean> {
     setStockSaving(true);
     setNotice(null);
+
+    const payload: Record<string, unknown> = {
+      barcode: stockBarcode,
+      movementType,
+      quantity: stockQuantity,
+    };
+
+    if (fields?.batchNumber) payload.batchNumber = fields.batchNumber;
+    if (fields?.expiryDate && movementType === "ADD") {
+      payload.expiryDate = fields.expiryDate;
+    }
+    if (fields?.supplier && movementType === "ADD") {
+      payload.supplier = fields.supplier;
+    }
+    if (fields?.serialNumbers && fields.serialNumbers.length > 0) {
+      payload.serialNumbers = fields.serialNumbers;
+    }
 
     try {
       const response = await fetch("/api/inventory", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          barcode: stockBarcode,
-          movementType,
-          quantity: stockQuantity,
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await response.json();
 
@@ -276,6 +354,7 @@ export default function Home() {
         text: `${movementType === "ADD" ? "Added" : "Removed"} ${stockQuantity} unit(s) of ${data.product}. New stock: ${data.newQuantity}.`,
       });
       await Promise.all([loadProducts(), loadHistory()]);
+      setAlertsVersion((current) => current + 1);
       return true;
     } catch (error) {
       setNotice({
@@ -314,6 +393,7 @@ export default function Home() {
         text: `${productToDelete.name} deleted successfully.`,
       });
       setProductToDelete(null);
+      setAlertsVersion((current) => current + 1);
     } catch (error) {
       setNotice({
         kind: "error",
@@ -324,7 +404,9 @@ export default function Home() {
     }
   }
 
-  const lowStock = products.filter((p) => p.quantity <= p.minimumStock).length;
+  const lowStock = products.filter(
+    (product) => product.quantity <= reorderThreshold(product)
+  ).length;
   const totalUnits = products.reduce((sum, p) => sum + p.quantity, 0);
   const filteredProducts = products.filter((p) =>
     `${p.name} ${p.category} ${p.barcode ?? ""}`
@@ -357,6 +439,8 @@ export default function Home() {
           {notice.text}
         </p>
       )}
+
+      <LowStockPanel refreshToken={alertsVersion} />
 
       <section className="rounded-2xl border bg-white p-5 shadow-sm">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
@@ -463,6 +547,45 @@ export default function Home() {
             </label>
 
             <label className="text-sm font-medium">
+              Reorder point
+              <input
+                required
+                type="number"
+                min="0"
+                step="1"
+                value={reorderPoint}
+                onChange={(event) => setReorderPoint(event.target.value)}
+                className="mt-1 block w-full rounded-lg border bg-white p-2.5"
+              />
+            </label>
+
+            <label className="text-sm font-medium">
+              Max stock
+              <input
+                required
+                type="number"
+                min="0"
+                step="1"
+                value={maxStock}
+                onChange={(event) => setMaxStock(event.target.value)}
+                className="mt-1 block w-full rounded-lg border bg-white p-2.5"
+              />
+            </label>
+
+            <label className="text-sm font-medium">
+              Lead time (days)
+              <input
+                required
+                type="number"
+                min="0"
+                step="1"
+                value={leadTimeDays}
+                onChange={(event) => setLeadTimeDays(event.target.value)}
+                className="mt-1 block w-full rounded-lg border bg-white p-2.5"
+              />
+            </label>
+
+            <label className="text-sm font-medium">
               Price (₹)
               <input
                 required
@@ -471,6 +594,19 @@ export default function Home() {
                 step="0.01"
                 value={price}
                 onChange={(event) => setPrice(event.target.value)}
+                className="mt-1 block w-full rounded-lg border bg-white p-2.5"
+              />
+            </label>
+
+            <label className="text-sm font-medium">
+              Cost price (₹) <span className="font-normal text-slate-500">optional</span>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={costPrice}
+                onChange={(event) => setCostPrice(event.target.value)}
+                placeholder="Used for profit reports"
                 className="mt-1 block w-full rounded-lg border bg-white p-2.5"
               />
             </label>
@@ -555,6 +691,45 @@ export default function Home() {
             </label>
 
             <label className="text-sm font-medium">
+              Reorder point
+              <input
+                required
+                type="number"
+                min="0"
+                step="1"
+                value={editReorderPoint}
+                onChange={(event) => setEditReorderPoint(event.target.value)}
+                className="mt-1 block w-full rounded-lg border bg-white p-2.5"
+              />
+            </label>
+
+            <label className="text-sm font-medium">
+              Max stock
+              <input
+                required
+                type="number"
+                min="0"
+                step="1"
+                value={editMaxStock}
+                onChange={(event) => setEditMaxStock(event.target.value)}
+                className="mt-1 block w-full rounded-lg border bg-white p-2.5"
+              />
+            </label>
+
+            <label className="text-sm font-medium">
+              Lead time (days)
+              <input
+                required
+                type="number"
+                min="0"
+                step="1"
+                value={editLeadTimeDays}
+                onChange={(event) => setEditLeadTimeDays(event.target.value)}
+                className="mt-1 block w-full rounded-lg border bg-white p-2.5"
+              />
+            </label>
+
+            <label className="text-sm font-medium">
               Price (₹)
               <input
                 required
@@ -563,6 +738,19 @@ export default function Home() {
                 step="0.01"
                 value={editPrice}
                 onChange={(event) => setEditPrice(event.target.value)}
+                className="mt-1 block w-full rounded-lg border bg-white p-2.5"
+              />
+            </label>
+
+            <label className="text-sm font-medium">
+              Cost price (₹) <span className="font-normal text-slate-500">optional</span>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={editCostPrice}
+                onChange={(event) => setEditCostPrice(event.target.value)}
+                placeholder="Used for profit reports"
                 className="mt-1 block w-full rounded-lg border bg-white p-2.5"
               />
             </label>
@@ -595,7 +783,9 @@ export default function Home() {
                 <th scope="col" className="p-3">Barcode</th>
                 <th scope="col" className="p-3">Category</th>
                 <th scope="col" className="p-3">Price</th>
+                <th scope="col" className="p-3">Cost</th>
                 <th scope="col" className="p-3">Stock</th>
+                <th scope="col" className="p-3">Thresholds</th>
                 <th scope="col" className="p-3">Status</th>
                 <th scope="col" className="p-3">Actions</th>
               </tr>
@@ -603,7 +793,7 @@ export default function Home() {
             <tbody className="divide-y">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="p-8 text-center text-slate-500">
+                  <td colSpan={9} className="p-8 text-center text-slate-500">
                     Loading products...
                   </td>
                 </tr>
@@ -615,9 +805,19 @@ export default function Home() {
                       <td className="p-3">{product.barcode || "—"}</td>
                       <td className="p-3">{product.category}</td>
                       <td className="p-3">{formatCurrency(product.price)}</td>
-                      <td className="p-3">{product.quantity}</td>
                       <td className="p-3">
-                        {product.quantity <= product.minimumStock ? (
+                        {product.costPrice === null || product.costPrice === undefined
+                          ? "—"
+                          : formatCurrency(product.costPrice)}
+                      </td>
+                      <td className="p-3">{product.quantity}</td>
+                      <td className="p-3 text-xs text-slate-600">
+                        Min {product.minimumStock ?? 0} · Reorder{" "}
+                        {reorderThreshold(product)} · Max {product.maxStock || "—"} ·{" "}
+                        Lead {product.leadTimeDays ?? 0}d
+                      </td>
+                      <td className="p-3">
+                        {product.quantity <= reorderThreshold(product) ? (
                           <span className="rounded-full bg-red-100 px-2.5 py-1 text-xs font-semibold text-red-700">
                             Low stock
                           </span>
@@ -652,7 +852,7 @@ export default function Home() {
 
                   {filteredProducts.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="p-8 text-center text-slate-500">
+                      <td colSpan={8} className="p-8 text-center text-slate-500">
                         No products found.
                       </td>
                     </tr>
