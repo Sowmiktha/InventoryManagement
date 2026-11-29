@@ -262,11 +262,51 @@ describe("buildReport", () => {
     expect(report.totalCost).toBe(130);
     expect(report.grossProfit).toBe(20);
     expect(report.costTrackedSales).toBe(2);
+    expect(report.trendMode).toBe("profit");
     expect(report.profitLoss).toHaveLength(1);
-    expect(report.profitLoss[0].revenue).toBe(150);
+    expect(report.profitLoss[0].revenue).toBe(350);
     expect(report.profitLoss[0].cost).toBe(130);
     expect(report.profitLoss[0].profit).toBe(20);
     expect(report.profitLoss[0].sales).toBe(2);
+    expect(report.profitLoss[0].change).toBe(0);
+  });
+
+  it("falls back to a net sales trend with period changes when costs are missing", () => {
+    const sales = normalizeSales([
+      {
+        id: 21,
+        totalAmount: 100,
+        createdAt: "2026-11-28T10:00:00.000Z",
+        paymentMethod: "CASH",
+        items: [
+          { productName: "Mouse", quantity: 1, priceAtSale: 100, subtotal: 100 },
+        ],
+      },
+      {
+        id: 22,
+        totalAmount: 250,
+        createdAt: "2026-11-29T10:00:00.000Z",
+        paymentMethod: "UPI",
+        items: [
+          { productName: "Mouse", quantity: 2, priceAtSale: 125, subtotal: 250 },
+        ],
+      },
+    ]);
+    const report = buildReport(
+      sales,
+      7,
+      new Date("2026-11-30T12:00:00.000Z")
+    );
+
+    expect(report.costTrackedSales).toBe(0);
+    expect(report.trendMode).toBe("sales");
+    expect(report.profitLoss).toHaveLength(7);
+    expect(report.profitLoss[4]).toMatchObject({ revenue: 100, profit: 0, sales: 0 });
+    expect(report.profitLoss[4].change).toBe(100);
+    expect(report.profitLoss[5]).toMatchObject({ revenue: 250, profit: 0, sales: 0 });
+    expect(report.profitLoss[5].change).toBe(150);
+    expect(report.profitLoss[6]).toMatchObject({ revenue: 0, profit: 0, sales: 0 });
+    expect(report.profitLoss[6].change).toBe(-250);
   });
 });
 

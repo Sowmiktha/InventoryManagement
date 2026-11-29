@@ -246,7 +246,11 @@ export type ProfitLossPoint = {
   cost: number;
   profit: number;
   sales: number;
+  /** Difference between this period's plotted value and the previous one. */
+  change: number;
 };
+
+export type TrendMode = "profit" | "sales";
 
 export type Report = {
   sales: Sale[];
@@ -261,6 +265,8 @@ export type Report = {
   paymentBreakdown: PaymentBreakdown[];
   topProducts: TopProduct[];
   profitLoss: ProfitLossPoint[];
+  /** Which series the trend chart plots. */
+  trendMode: TrendMode;
 };
 
 type InternalBucket = ProfitLossPoint & { start: Date; end: Date };
@@ -304,6 +310,7 @@ function createBuckets(range: ReportRange, now: Date): InternalBucket[] {
       cost: 0,
       profit: 0,
       sales: 0,
+      change: 0,
     });
   }
 
@@ -333,6 +340,7 @@ function createMonthlyBuckets(sales: Sale[]): InternalBucket[] {
       cost: 0,
       profit: 0,
       sales: 0,
+      change: 0,
     }));
 }
 
@@ -396,14 +404,15 @@ export function buildReport(
       productTotals.set(item.productName, product);
     }
 
-    const cost = saleCost(sale);
-    if (cost === null) continue;
-
     const revenue = saleNetRevenue(sale);
-    const profit = revenue - cost;
-    totalCost += cost;
-    grossProfit += profit;
-    costTrackedSales += 1;
+    const cost = saleCost(sale);
+
+    if (cost !== null) {
+      const profit = revenue - cost;
+      totalCost += cost;
+      grossProfit += profit;
+      costTrackedSales += 1;
+    }
 
     if (!sale.createdAt) continue;
     const date = new Date(sale.createdAt);
@@ -415,10 +424,31 @@ export function buildReport(
     if (!bucket) continue;
 
     bucket.revenue += revenue;
-    bucket.cost += cost;
-    bucket.profit += profit;
-    bucket.sales += 1;
+    if (cost !== null) {
+      bucket.cost += cost;
+      bucket.profit += revenue - cost;
+      bucket.sales += 1;
+    }
   }
+
+  const trendMode: TrendMode = costTrackedSales > 0 ? "profit" : "sales";
+  let previousTrendValue = 0;
+  const profitLoss: ProfitLossPoint[] = buckets.map((bucket, index) => {
+    const trendValue =
+      trendMode === "profit" ? bucket.profit : bucket.revenue;
+    const change = index === 0 ? 0 : trendValue - previousTrendValue;
+    previousTrendValue = trendValue;
+
+    return {
+      key: bucket.key,
+      label: bucket.label,
+      revenue: bucket.revenue,
+      cost: bucket.cost,
+      profit: bucket.profit,
+      sales: bucket.sales,
+      change,
+    };
+  });
 
   return {
     sales,
@@ -434,13 +464,7 @@ export function buildReport(
     topProducts: [...productTotals.values()]
       .sort((a, b) => b.revenue - a.revenue)
       .slice(0, 5),
-    profitLoss: buckets.map((bucket) => ({
-      key: bucket.key,
-      label: bucket.label,
-      revenue: bucket.revenue,
-      cost: bucket.cost,
-      profit: bucket.profit,
-      sales: bucket.sales,
-    })),
+    profitLoss,
+    trendMode,
   };
 }

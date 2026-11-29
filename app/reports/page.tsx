@@ -145,7 +145,9 @@ function ReportsContent() {
               <div>
                 <h2 className="text-xl font-bold">Profit &amp; loss</h2>
                 <p className="mt-1 text-sm text-slate-500">
-                  Tax-exclusive sales minus the cost price recorded at the time of sale.
+                  {report.trendMode === "profit"
+                    ? "Tax-exclusive profit by period, with increases and decreases from the previous period."
+                    : "Net sales trend with period-by-period increases and decreases. Add cost prices to see profit."}
                 </p>
               </div>
               <div className="flex flex-wrap gap-2 text-sm">
@@ -170,13 +172,16 @@ function ReportsContent() {
             {report.costTrackedSales < report.saleCount && (
               <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
                 {report.costTrackedSales === 0
-                  ? "No cost prices are recorded yet. Add a cost price to each product to see profit on new sales."
-                  : `${report.saleCount - report.costTrackedSales} sale(s) have no recorded cost price and are excluded from this chart.`}
+                  ? "No cost prices are recorded yet, so the chart shows net sales. Add a cost price to each product to see profit on new sales."
+                  : `${report.saleCount - report.costTrackedSales} sale(s) have no recorded cost price and are excluded from the profit figures.`}
               </p>
             )}
 
             <div className="mt-5">
-              <ProfitLossChart points={report.profitLoss} />
+              <ProfitLossChart
+                points={report.profitLoss}
+                mode={report.trendMode}
+              />
             </div>
           </section>
 

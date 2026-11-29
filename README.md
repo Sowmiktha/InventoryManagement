@@ -21,7 +21,7 @@ StockPilot is an inventory, point-of-sale (POS), replenishment and compliance ap
 - **Users and roles:** built-in email/password login with scrypt password hashing and signed HttpOnly session cookies. Roles are Staff, Supervisor and Admin with permission-based UI and API access.
 - **Support and profile UI:** support icon/page, profile icon/menu, role-aware menu options, user management and a change-password form.
 - **Sales history and receipts:** searchable full history, expandable order details and GST/batch traceability on printable receipts.
-- **Reports:** revenue, sales count, units sold, average sale, payment-method split, top products, a profit/loss chart and forecast-driven replenishment alerts. Cost price is optional per product and snapshotted onto each sale line; profit uses tax-exclusive revenue so GST is never counted as profit. Sales without recorded costs are excluded from the chart and called out in the UI.
+- **Reports:** revenue, sales count, units sold, average sale, payment-method split, top products, a profit/loss trend curve and forecast-driven replenishment alerts. The curve shows tax-exclusive profit by period with ▲/▼ changes against the previous period; when no cost prices are recorded it switches to a clearly-labelled net sales trend so the graph still rises and falls. Cost price is optional per product and snapshotted onto each sale line; profit uses tax-exclusive revenue so GST is never counted as profit.
 - **Operations:** idempotent migrations, a user seed script, Vitest/RTL tests, typecheck/lint scripts, CI and Docker support.
 
 ## Login credentials
