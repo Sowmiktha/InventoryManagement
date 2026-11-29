@@ -25,13 +25,7 @@ import OrderDetailsFields, {
 } from "@/components/OrderDetailsFields";
 import RequireAuth from "@/components/RequireAuth";
 import SerialBarcodeScanner from "@/components/SerialBarcodeScanner";
-import SalesHistoryTable from "@/components/SalesHistoryTable";
-import {
-  formatCurrency,
-  normalizeSales,
-  type PaymentMethod,
-  type Sale,
-} from "@/lib/format";
+import { formatCurrency, type PaymentMethod } from "@/lib/format";
 
 type Product = {
   id: number;
@@ -52,12 +46,6 @@ async function fetchProducts(): Promise<Product[]> {
   const response = await fetch("/api/products");
   if (!response.ok) throw new Error("Could not load products.");
   return response.json();
-}
-
-async function fetchSales(): Promise<Sale[]> {
-  const response = await fetch("/api/sales");
-  if (!response.ok) throw new Error("Could not load sales history.");
-  return normalizeSales(await response.json());
 }
 
 function makeDefaultOrderDetails(createdBy = "StockPilot"): OrderDetails {
@@ -113,14 +101,11 @@ function SalesContent() {
   const defaultCreatedBy = user?.name || "StockPilot";
 
   const [products, setProducts] = useState<Product[]>([]);
-  const [sales, setSales] = useState<Sale[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [search, setSearch] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("CASH");
   const [cashReceived, setCashReceived] = useState("");
   const [loading, setLoading] = useState(true);
-  const [salesLoading, setSalesLoading] = useState(true);
-  const [salesError, setSalesError] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [productError, setProductError] = useState("");
@@ -162,29 +147,11 @@ function SalesContent() {
     void loadProducts();
   }, [loadProducts]);
 
-  const loadSales = useCallback(async () => {
-    try {
-      setSales(await fetchSales());
-    } catch (loadError) {
-      console.error(loadError);
-      setSalesError("Could not load sales history.");
-    } finally {
-      setSalesLoading(false);
-    }
-  }, []);
-
-  const retrySales = useCallback(() => {
-    setSalesError("");
-    setSalesLoading(true);
-    void loadSales();
-  }, [loadSales]);
-
   useEffect(() => {
     queueMicrotask(() => {
       void loadProducts();
-      void loadSales();
     });
-  }, [loadProducts, loadSales]);
+  }, [loadProducts]);
 
   const matchingProducts = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -388,7 +355,7 @@ function SalesContent() {
       setCompliance(makeDefaultComplianceDetails());
       setCompletedSaleId(data.sale.id);
       setMessage(`Sale #${data.sale.id} completed successfully.`);
-      await Promise.all([loadProducts(), loadSales()]);
+      await loadProducts();
     } catch (saleError) {
       console.error(saleError);
       setError(
@@ -719,26 +686,6 @@ function SalesContent() {
           </div>
         </section>
       </div>
-
-      <section className="rounded-2xl border bg-white p-5 shadow-sm">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-xl font-bold">Sales history</h2>
-            <p className="text-sm text-slate-500">Showing the latest 10 completed sales.</p>
-          </div>
-          <Link href="/sales-history" className="text-sm font-medium text-indigo-700 hover:underline">
-            View all sales →
-          </Link>
-        </div>
-        <SalesHistoryTable
-          sales={sales}
-          loading={salesLoading}
-          retrying={salesLoading}
-          error={salesError}
-          limit={10}
-          onRetry={retrySales}
-        />
-      </section>
     </main>
   );
 }
