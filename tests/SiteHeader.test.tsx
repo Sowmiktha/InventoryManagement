@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { usePathname } from "next/navigation";
+import { reloadPage } from "../lib/browser";
 import SiteHeader from "../components/SiteHeader";
 
 vi.mock("next/navigation", () => ({ usePathname: vi.fn() }));
+vi.mock("../lib/browser", () => ({ reloadPage: vi.fn() }));
 
 afterEach(() => {
   cleanup();
@@ -32,6 +34,25 @@ describe("SiteHeader", () => {
     expect(screen.getByRole("link", { name: "Reports" }).getAttribute("aria-current")).toBe(
       "page"
     );
+  });
+
+  it("reloads the dashboard when the StockPilot brand is clicked from home", () => {
+    vi.mocked(usePathname).mockReturnValue("/");
+
+    render(<SiteHeader />);
+    fireEvent.click(screen.getByRole("link", { name: "StockPilot home" }));
+
+    expect(reloadPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("links the StockPilot brand to the dashboard from other pages", () => {
+    vi.mocked(usePathname).mockReturnValue("/reports");
+
+    render(<SiteHeader />);
+
+    expect(
+      screen.getByRole("link", { name: "StockPilot home" }).getAttribute("href")
+    ).toBe("/");
   });
 
   it("is hidden on receipt pages", () => {

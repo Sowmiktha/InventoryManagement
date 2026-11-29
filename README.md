@@ -17,9 +17,9 @@ StockPilot is an inventory and point-of-sale (POS) app built with Next.js 16 (Ap
 - Sales history on the sales page (latest 10) and a full `/sales-history` page with search.
 - Printable receipt page at `/receipt/[id]` with a print button and print stylesheet.
 - Reports & analytics at `/reports`: revenue, sales count, units sold, average sale, payment-method split, top products and low-stock alerts, with a 7/30/90/all-time filter.
-- Shared navigation, reusable sales table, reusable confirmation dialog, accessible camera/serial scanners and shared currency/date/report helpers.
+- Shared navigation with a clickable StockPilot brand that returns to the dashboard and reloads it when already there, reusable sales table, reusable confirmation dialog, accessible camera/serial scanners and shared currency/date/report helpers.
 - Idempotent SQL migrations with a migration tracking table and `npm run db:migrate`.
-- 35 unit/component tests (Vitest + React Testing Library), typecheck/lint scripts, CI, Docker, local Git history and a clean `npm audit` report.
+- 37 unit/component tests (Vitest + React Testing Library), typecheck/lint scripts, CI, Docker, local Git history and a clean `npm audit` report.
 
 ## Project structure
 
@@ -39,6 +39,7 @@ StockPilot is an inventory and point-of-sale (POS) app built with Next.js 16 (Ap
 | `app/api/db-test/route.ts` | Database connection check. |
 | `lib/db.ts` | Shared PostgreSQL pool built from environment variables. |
 | `lib/format.ts` | Currency/date helpers, sales normalisation and report aggregation. |
+| `lib/browser.ts` | Small browser helper used by the StockPilot brand to reload the dashboard. |
 | `components/BarcodeScanner.tsx` | Camera barcode scanner using the browser Barcode Detector API. |
 | `components/SerialBarcodeScanner.tsx` | Web Serial scanner for USB/RS-232 barcode devices that expose a serial port. |
 | `lib/serialBarcode.ts` | Serial scan line parser for CR/LF-terminated and unterminated barcodes. |
@@ -48,7 +49,7 @@ StockPilot is an inventory and point-of-sale (POS) app built with Next.js 16 (Ap
 | `components/ReceiptView.tsx` | Client receipt loader with retry, missing and invalid-ID states. |
 | `components/ConfirmDialog.tsx` | Accessible confirmation dialog. |
 | `components/PrintButton.tsx` | `window.print()` trigger for receipts. |
-| `tests/` | 10 files / 35 Vitest tests covering helpers and interactive components. |
+| `tests/` | 10 files / 37 Vitest tests covering helpers and interactive components. |
 | `db/migrations/` | Versioned SQL schema migrations applied by the migration script. |
 | `scripts/migrate.mjs` | Idempotent migration runner with an advisory lock and `schema_migrations` tracking table. |
 | `.github/workflows/ci.yml` | Lint, typecheck, test and build on push/pull request. |
@@ -93,7 +94,7 @@ Migrations are versioned in `db/migrations/` and safe to rerun. Sample seed data
 
 ## Deployment
 
-- **CI:** `.github/workflows/ci.yml` installs with `npm ci`, then runs lint, typecheck, 35 tests and a production build on Node 22.
+- **CI:** `.github/workflows/ci.yml` installs with `npm ci`, then runs lint, typecheck, 37 tests and a production build on Node 22.
 - **Docker:** `docker build -t stockpilot .` followed by `docker run -p 3000:3000 --env-file .env.local stockpilot`. Provide the database settings at runtime and apply migrations with `docker run --rm --env-file .env.local stockpilot npm run db:migrate` before first use.
 - **Hosted Node platforms:** set the five `DB_*` environment variables in the platform's dashboard, run `npm ci && npm run db:migrate && npm run build`, then `npm start`.
 
