@@ -93,6 +93,7 @@ export default function SalesHistoryPage() {
               : "No sales recorded yet."
           }
           onRetry={retrySales}
+          onRefresh={loadSales}
         />
       </section>
     </main>

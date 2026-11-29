@@ -6,13 +6,13 @@ StockPilot is an inventory, point-of-sale (POS), replenishment and compliance ap
 
 - Node.js **22.12+** (CI and Docker use Node 22).
 - PostgreSQL configured through `.env.local`.
-- A browser with camera access for camera barcode scanning. Chrome or Edge on HTTPS/localhost is needed for USB/serial scanners and Web Audio alerts. Keyboard scanners and manual entry work everywhere.
+- A browser with camera access for camera barcode scanning. Chrome or Edge on HTTPS/localhost is needed for USB/serial scanners. Keyboard scanners and manual entry work everywhere.
 
 ## What is implemented
 
 - **Inventory dashboard:** product list, search, add, edit, delete, stock adjustments and movement history.
 - **Replenishment:** reorder point, minimum stock, maximum stock and lead time on every product; demand forecasting from the last 30 days of sales; LOW/WATCH/OK status, days of cover and suggested reorder quantity.
-- **Low-stock sound:** an in-app two-tone alert sound plays when new LOW items appear. It can be muted or played manually; the preference is stored locally.
+- **Low-stock notice:** opening the inventory page shows a brief one-second visual alert when products are low; no sounds are played. The alerts panel lists all LOW/WATCH forecasts.
 - **Barcode scanning:** keyboard scanners, ZXing camera decoding and native Web Serial USB/RS-232 scanners.
 - **POS checkout:** search/scan to cart, quantity controls, cash/UPI/card payment and a compact expandable **Details** button on cart items for order date, customer, ship date, created by and bank account.
 - **Batch, serial and expiry tracking:** receive batches with expiry dates, suppliers and serial numbers; sales consume tracked batches first-expiry-first-out and store batch/serial traceability with each sale item.
@@ -69,7 +69,7 @@ Override these with `SEED_ADMIN_EMAIL`, `SEED_SUPERVISOR_EMAIL`, `SEED_STAFF_EMA
 | `app/api/integrations/route.ts` | Integration webhook configuration. |
 | `app/api/auth/*`, `app/api/users/route.ts` | Login, logout, session, password and user APIs. |
 | `lib/auth.ts`, `lib/permissions.ts` | Session signing, password hashing and role permissions. |
-| `lib/forecast.ts`, `lib/lowStockSound.ts` | Replenishment calculations and browser alert sound. |
+| `lib/forecast.ts` | Replenishment calculations; low-stock notices are shown visually in the UI. |
 | `lib/compliance.ts` | GST breakup, invoice numbering and export building. |
 | `lib/integrations.ts` | Signed webhook dispatch and event logging. |
 | `lib/format.ts` | Currency/date helpers and sales normalisation. |

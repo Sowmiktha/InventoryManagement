@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import InvoiceDownloadLink from "@/components/InvoiceDownloadLink";
 import PrintButton from "@/components/PrintButton";
 import {
   formatCurrency,
@@ -188,22 +189,20 @@ function ReceiptDocument({ sale }: { sale: Sale }) {
 
       <div className="no-print mt-6 flex flex-wrap items-center justify-center gap-3">
         <PrintButton />
-        <a
-          href={`/api/invoices?id=${sale.id}&format=csv`}
-          download
-          aria-label="Download invoice CSV"
+        <InvoiceDownloadLink
+          id={sale.id}
+          format="csv"
+          label="Download invoice CSV"
+          ariaLabel="Download invoice CSV"
           className="rounded-lg border bg-white px-6 py-3 font-medium text-indigo-700 hover:bg-slate-50"
-        >
-          Download invoice CSV
-        </a>
-        <a
-          href={`/api/invoices?id=${sale.id}&format=json`}
-          download
-          aria-label="Download invoice JSON"
+        />
+        <InvoiceDownloadLink
+          id={sale.id}
+          format="json"
+          label="Download invoice JSON"
+          ariaLabel="Download invoice JSON"
           className="rounded-lg border bg-white px-6 py-3 font-medium text-indigo-700 hover:bg-slate-50"
-        >
-          Download invoice JSON
-        </a>
+        />
         <Link
           href="/sales-history"
           className="rounded-lg border bg-white px-6 py-3 font-medium text-indigo-700 hover:bg-slate-50"

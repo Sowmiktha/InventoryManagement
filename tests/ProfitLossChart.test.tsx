@@ -35,10 +35,15 @@ describe("ProfitLossChart", () => {
     expect(screen.getByText("-₹150")).toBeDefined();
     expect(screen.getByText("Loss")).toBeDefined();
 
-    const bars = document.querySelectorAll("rect");
-    expect(bars).toHaveLength(2);
-    expect(bars[0].getAttribute("fill")).toBe("#059669");
-    expect(bars[1].getAttribute("fill")).toBe("#dc2626");
+    const lines = document.querySelectorAll("path[stroke]");
+    expect(lines).toHaveLength(1);
+    expect(lines[0].getAttribute("d")).toContain("C");
+    expect(lines[0].getAttribute("stroke")).toBe("#dc2626");
+
+    const markers = document.querySelectorAll("circle");
+    expect(markers).toHaveLength(2);
+    expect(markers[0].getAttribute("fill")).toBe("#059669");
+    expect(markers[1].getAttribute("fill")).toBe("#dc2626");
   });
 
   it("shows an empty state when there are no sales", () => {

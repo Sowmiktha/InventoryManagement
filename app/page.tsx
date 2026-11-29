@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import LowStockPanel from "@/components/LowStockPanel";
 import RequireAuth from "@/components/RequireAuth";
@@ -75,6 +75,8 @@ function Dashboard() {
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [editSaving, setEditSaving] = useState(false);
   const [alertsVersion, setAlertsVersion] = useState(0);
+  const [showLowStockToast, setShowLowStockToast] = useState(false);
+  const lowStockToastShownRef = useRef(false);
 
   const [name, setName] = useState("");
   const [category, setCategory] = useState("Electronics");
@@ -315,16 +317,18 @@ function Dashboard() {
     stockBarcode: string,
     movementType: "ADD" | "REMOVE",
     stockQuantity: number,
-    fields?: StockAdjustmentFields
+    fields?: StockAdjustmentFields,
+    productId?: number
   ): Promise<boolean> {
     setStockSaving(true);
     setNotice(null);
 
     const payload: Record<string, unknown> = {
-      barcode: stockBarcode,
       movementType,
       quantity: stockQuantity,
     };
+    if (productId) payload.productId = productId;
+    else payload.barcode = stockBarcode;
 
     if (fields?.batchNumber) payload.batchNumber = fields.batchNumber;
     if (fields?.expiryDate && movementType === "ADD") {
@@ -407,6 +411,16 @@ function Dashboard() {
   const lowStock = products.filter(
     (product) => product.quantity <= reorderThreshold(product)
   ).length;
+
+  useEffect(() => {
+    if (loading || lowStock === 0 || lowStockToastShownRef.current) return;
+    lowStockToastShownRef.current = true;
+    queueMicrotask(() => {
+      setShowLowStockToast(true);
+      window.setTimeout(() => setShowLowStockToast(false), 1000);
+    });
+  }, [loading, lowStock]);
+
   const totalUnits = products.reduce((sum, p) => sum + p.quantity, 0);
   const filteredProducts = products.filter((p) =>
     `${p.name} ${p.category} ${p.barcode ?? ""}`
@@ -416,6 +430,16 @@ function Dashboard() {
 
   return (
     <main className="mx-auto max-w-6xl space-y-8 px-6 py-8">
+      {showLowStockToast && (
+        <div
+          role="status"
+          className="fixed left-1/2 top-20 z-50 -translate-x-1/2 rounded-xl border border-amber-300 bg-amber-50 px-5 py-3 text-sm font-medium text-amber-900 shadow-lg"
+        >
+          ⚠️ {lowStock} low-stock product
+          {lowStock === 1 ? " needs" : "s need"} reordering.
+        </div>
+      )}
+
       <div>
         <h1 className="text-3xl font-bold">Dashboard</h1>
         <p className="mt-2 text-slate-500">Monitor your inventory at a glance.</p>

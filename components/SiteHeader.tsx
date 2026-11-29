@@ -50,7 +50,7 @@ export default function SiteHeader() {
               reloadPage();
             }
           }}
-          className="flex items-center gap-3 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          className="flex shrink-0 items-center gap-3 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
         >
           <div className="rounded-xl bg-indigo-600 p-3 text-white">📦</div>
           <div>
@@ -61,7 +61,7 @@ export default function SiteHeader() {
           </div>
         </Link>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
           <nav
             aria-label="Main navigation"
             className="flex flex-wrap items-center gap-2 text-sm font-medium"
@@ -96,25 +96,17 @@ export default function SiteHeader() {
             <span>Support</span>
           </Link>
 
-          <div className="relative flex items-center gap-2">
-            {user && (
-              <div className="hidden text-right text-xs sm:block">
-                <p className="font-semibold text-slate-700">{user.name}</p>
-                <p className="text-slate-500">{user.role}</p>
-              </div>
-            )}
-
+          <div className="relative flex shrink-0 items-center">
             <button
               type="button"
               aria-label="Profile"
               aria-expanded={profileOpen}
               aria-controls="profile-menu"
-              title="Profile"
+              title={user ? `${user.name} · ${user.role}` : "Profile"}
               onClick={() => setProfileOpen((open) => !open)}
-              className="flex items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-indigo-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+              className="flex h-[38px] w-[38px] items-center justify-center rounded-lg border bg-white text-lg text-slate-600 hover:bg-slate-50 hover:text-indigo-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
             >
               <span aria-hidden="true">👤</span>
-              <span aria-hidden="true">Profile</span>
             </button>
 
             {profileOpen && (
@@ -125,6 +117,14 @@ export default function SiteHeader() {
                   if (event.key === "Escape") setProfileOpen(false);
                 }}
               >
+                {user && (
+                  <div className="border-b px-3 py-2">
+                    <p className="truncate text-sm font-semibold text-slate-700">
+                      {user.name}
+                    </p>
+                    <p className="text-xs text-slate-500">{user.role}</p>
+                  </div>
+                )}
                 <p className="px-3 py-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
                   Account
                 </p>

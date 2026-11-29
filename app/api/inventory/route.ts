@@ -133,17 +133,23 @@ export async function POST(request: Request) {
   try {
     const body = (await request.json()) as Record<string, unknown>;
     const barcode = typeof body.barcode === "string" ? body.barcode.trim() : "";
+    const productId =
+      body.productId === undefined || body.productId === null
+        ? null
+        : Number(body.productId);
     const movementType = body.movementType;
     const quantity = Number(body.quantity);
 
     if (
-      !barcode ||
+      (!barcode && productId === null) ||
       barcode.length > 100 ||
+      (productId !== null &&
+        (!Number.isInteger(productId) || productId <= 0)) ||
       (movementType !== "ADD" && movementType !== "REMOVE") ||
       !Number.isInteger(quantity) ||
       quantity <= 0
     ) {
-      throw new InventoryError("Invalid barcode, movement type or quantity", 400);
+      throw new InventoryError("Invalid product, movement type or quantity", 400);
     }
 
     const batchNumber =
@@ -159,6 +165,12 @@ export async function POST(request: Request) {
     if (serialNumbers.some((serial) => serial.length > 150)) {
       throw new InventoryError("A serial number is too long", 400);
     }
+    if (movementType === "ADD" && serialNumbers.length > 0 && !batchNumber) {
+      throw new InventoryError(
+        "Enter a batch number when adding serial numbers",
+        400
+      );
+    }
 
     await client.query("BEGIN");
     transactionStarted = true;
@@ -171,13 +183,18 @@ export async function POST(request: Request) {
     }>(
       `SELECT id, name, barcode, quantity
        FROM products
-       WHERE barcode = $1
+       WHERE ${productId !== null ? "id = $1" : "barcode = $1"}
        FOR UPDATE`,
-      [barcode]
+      [productId ?? barcode]
     );
 
     if (productResult.rows.length === 0) {
-      throw new InventoryError("No product found with this barcode", 404);
+      throw new InventoryError(
+        productId !== null
+          ? "Product not found"
+          : "No product found with this barcode",
+        404
+      );
     }
 
     const product = productResult.rows[0];

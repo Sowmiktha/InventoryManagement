@@ -2,11 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatDateTime } from "@/lib/format";
-import {
-  playLowStockAlert,
-  readLowStockMutePreference,
-  writeLowStockMutePreference,
-} from "@/lib/lowStockSound";
 
 type ForecastStatus = "LOW" | "WATCH" | "OK";
 
@@ -113,19 +108,7 @@ export default function LowStockPanel({ refreshToken = 0 }: Props) {
   const [alerts, setAlerts] = useState<AlertsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [muted, setMuted] = useState(false);
-
-  const mutedRef = useRef(false);
-  const muteReadyRef = useRef(false);
   const requestRef = useRef(0);
-  const previousLowIdsRef = useRef<Set<number> | null>(null);
-
-  useEffect(() => {
-    const saved = readLowStockMutePreference();
-    mutedRef.current = saved;
-    muteReadyRef.current = true;
-    queueMicrotask(() => setMuted(saved));
-  }, []);
 
   const loadAlerts = useCallback(async () => {
     const requestId = ++requestRef.current;
@@ -135,22 +118,6 @@ export default function LowStockPanel({ refreshToken = 0 }: Props) {
     try {
       const result = await fetchAlerts();
       if (requestId !== requestRef.current) return;
-
-      const lowIds = result.forecasts
-        .filter((item) => item.status === "LOW")
-        .map((item) => item.id);
-      const previousLowIds = previousLowIdsRef.current;
-
-      if (
-        previousLowIds !== null &&
-        muteReadyRef.current &&
-        !mutedRef.current &&
-        lowIds.some((id) => !previousLowIds.has(id))
-      ) {
-        void playLowStockAlert();
-      }
-
-      previousLowIdsRef.current = new Set(lowIds);
       setAlerts(result);
     } catch (loadError) {
       if (requestId !== requestRef.current) return;
@@ -166,13 +133,6 @@ export default function LowStockPanel({ refreshToken = 0 }: Props) {
       void loadAlerts();
     });
   }, [loadAlerts, refreshToken]);
-
-  function toggleMute() {
-    const next = !mutedRef.current;
-    mutedRef.current = next;
-    setMuted(next);
-    writeLowStockMutePreference(next);
-  }
 
   const watched = alerts
     ? alerts.forecasts
@@ -202,24 +162,6 @@ export default function LowStockPanel({ refreshToken = 0 }: Props) {
               </span>
             </p>
           )}
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => void playLowStockAlert()}
-            className="rounded-lg border border-indigo-200 px-3 py-1.5 text-sm font-medium text-indigo-700 hover:bg-indigo-50"
-          >
-            Play alert sound
-          </button>
-          <button
-            type="button"
-            onClick={toggleMute}
-            aria-pressed={muted}
-            className="rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-slate-50"
-          >
-            {muted ? "Unmute alerts" : "Mute alerts"}
-          </button>
         </div>
       </div>
 

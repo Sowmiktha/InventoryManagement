@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   cleanup,
   fireEvent,
@@ -7,7 +7,6 @@ import {
   waitFor,
 } from "@testing-library/react";
 import LowStockPanel from "../components/LowStockPanel";
-import { LOW_STOCK_MUTE_KEY } from "../lib/lowStockSound";
 
 type Forecast = {
   id: number;
@@ -60,46 +59,6 @@ function paragraphContaining(text: string): HTMLElement {
   );
 }
 
-class FakeAudioParam {
-  setValueAtTime = vi.fn();
-  exponentialRampToValueAtTime = vi.fn();
-}
-
-class FakeGainNode {
-  gain = new FakeAudioParam();
-  connect = vi.fn();
-}
-
-class FakeOscillatorNode {
-  frequency = new FakeAudioParam();
-  type = "sine";
-  connect = vi.fn();
-  start = vi.fn();
-  stop = vi.fn();
-  onended: (() => void) | null = null;
-}
-
-const contexts: FakeAudioContext[] = [];
-
-class FakeAudioContext {
-  state = "running";
-  currentTime = 0;
-  destination = {};
-  createGain = vi.fn(() => new FakeGainNode());
-  createOscillator = vi.fn(() => new FakeOscillatorNode());
-  resume = vi.fn(async () => {});
-  close = vi.fn(async () => {});
-
-  constructor() {
-    contexts.push(this);
-  }
-}
-
-beforeEach(() => {
-  localStorage.clear();
-  contexts.length = 0;
-});
-
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -140,8 +99,7 @@ describe("LowStockPanel", () => {
     expect(screen.getAllByText("5.0 days").length).toBeGreaterThan(0);
   });
 
-  it("plays a three-tone chime from the Web Audio API on demand", async () => {
-    vi.stubGlobal("AudioContext", FakeAudioContext);
+  it("does not offer any alert sound controls", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({ ok: true, json: async () => alerts([]) })
@@ -152,14 +110,13 @@ describe("LowStockPanel", () => {
       expect(screen.getByText("All stock levels are healthy.")).toBeDefined()
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Play alert sound" }));
-
-    await waitFor(() => expect(contexts).toHaveLength(1));
-    expect(contexts[0].createOscillator).toHaveBeenCalledTimes(3);
+    expect(screen.queryByRole("button", { name: /sound/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /mute/i })).toBeNull();
   });
 
-  it("only autoplays for newly LOW items and remembers mute preference", async () => {
-    vi.stubGlobal("AudioContext", FakeAudioContext);
+  it("refreshes forecasts without creating an audio context", async () => {
+    const audioContext = vi.fn();
+    vi.stubGlobal("AudioContext", audioContext);
 
     const payloads = [
       alerts([]),
@@ -178,14 +135,9 @@ describe("LowStockPanel", () => {
     await waitFor(() =>
       expect(screen.getByText("All stock levels are healthy.")).toBeDefined()
     );
-    expect(contexts).toHaveLength(0);
 
     rerender(<LowStockPanel refreshToken={1} />);
-    await waitFor(() => expect(contexts).toHaveLength(1));
-    expect(contexts[0].createOscillator).toHaveBeenCalledTimes(3);
-
-    fireEvent.click(screen.getByRole("button", { name: "Mute alerts" }));
-    expect(localStorage.getItem(LOW_STOCK_MUTE_KEY)).toBe("true");
+    await waitFor(() => expect(screen.getByText("Product 1")).toBeDefined());
 
     rerender(<LowStockPanel refreshToken={2} />);
     await waitFor(() => {
@@ -193,6 +145,7 @@ describe("LowStockPanel", () => {
       expect(summary.textContent).toContain("2 LOW");
       expect(summary.textContent).toContain("1 WATCH");
     });
-    expect(contexts).toHaveLength(1);
+
+    expect(audioContext).not.toHaveBeenCalled();
   });
 });

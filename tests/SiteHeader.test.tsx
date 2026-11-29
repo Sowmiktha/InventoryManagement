@@ -112,13 +112,13 @@ describe("SiteHeader", () => {
   it("shows the current user and admin profile menu items", () => {
     render(<SiteHeader />);
 
-    expect(screen.getByText("Avery Admin")).toBeTruthy();
-    expect(screen.getByText("ADMIN")).toBeTruthy();
-
     const profileButton = screen.getByRole("button", { name: "Profile" });
     expect(profileButton.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("Avery Admin")).toBeNull();
     fireEvent.click(profileButton);
 
+    expect(screen.getByText("Avery Admin")).toBeTruthy();
+    expect(screen.getByText("ADMIN")).toBeTruthy();
     expect(screen.getByRole("link", { name: "My profile" }).getAttribute("href")).toBe(
       "/profile"
     );

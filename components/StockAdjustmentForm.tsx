@@ -26,7 +26,8 @@ type Props = {
     barcode: string,
     movementType: MovementType,
     quantity: number,
-    fields?: StockAdjustmentFields
+    fields?: StockAdjustmentFields,
+    productId?: number
   ) => Promise<boolean>;
 };
 
@@ -66,6 +67,7 @@ export default function StockAdjustmentForm({
   onAdjust,
 }: Props) {
   const [barcode, setBarcode] = useState("");
+  const [productId, setProductId] = useState<number | null>(null);
   const [movementType, setMovementType] = useState<MovementType>("ADD");
   const [quantity, setQuantity] = useState("1");
   const [batchNumber, setBatchNumber] = useState("");
@@ -85,13 +87,19 @@ export default function StockAdjustmentForm({
     const cleanBarcode = barcode.trim();
     const parsedQuantity = Number(quantity);
 
-    if (!cleanBarcode) {
+    if (!cleanBarcode && productId === null) {
       setError("Enter or scan a barcode.");
       return;
     }
 
     if (!Number.isInteger(parsedQuantity) || parsedQuantity < 1) {
       setError("Enter a whole number of at least 1.");
+      return;
+    }
+
+    const serialNumbers = parseSerialNumbers(serialInput);
+    if (movementType === "ADD" && serialNumbers.length > 0 && !batchNumber.trim()) {
+      setError("Enter a batch number when adding serial numbers.");
       return;
     }
 
@@ -104,17 +112,37 @@ export default function StockAdjustmentForm({
       serialInput
     );
 
-    const succeeded = fields
-      ? await onAdjust(
-          cleanBarcode,
-          movementType,
-          parsedQuantity,
-          fields
-        )
-      : await onAdjust(cleanBarcode, movementType, parsedQuantity);
+    let succeeded: boolean;
+    if (fields && productId !== null) {
+      succeeded = await onAdjust(
+        cleanBarcode,
+        movementType,
+        parsedQuantity,
+        fields,
+        productId
+      );
+    } else if (fields) {
+      succeeded = await onAdjust(
+        cleanBarcode,
+        movementType,
+        parsedQuantity,
+        fields
+      );
+    } else if (productId !== null) {
+      succeeded = await onAdjust(
+        cleanBarcode,
+        movementType,
+        parsedQuantity,
+        undefined,
+        productId
+      );
+    } else {
+      succeeded = await onAdjust(cleanBarcode, movementType, parsedQuantity);
+    }
 
     if (succeeded) {
       setBarcode("");
+      setProductId(null);
       setQuantity("1");
       setBatchNumber("");
       setExpiryDate("");
@@ -129,16 +157,41 @@ export default function StockAdjustmentForm({
       className="grid gap-4 rounded-xl bg-slate-50 p-4 sm:grid-cols-[2fr_1fr_1fr_auto]"
     >
       <div>
-        <label htmlFor="stock-barcode" className="text-sm font-medium">
+        <label htmlFor="stock-product" className="text-sm font-medium">
+          Product
+        </label>
+        <select
+          id="stock-product"
+          value={productId ?? ""}
+          onChange={(event) => {
+            const selected = products.find(
+              (product) => product.id === Number(event.target.value)
+            );
+            setProductId(selected?.id ?? null);
+            setBarcode(selected?.barcode ?? "");
+            setError("");
+          }}
+          className="mt-1 block w-full rounded-lg border bg-white p-2.5"
+        >
+          <option value="">Choose a product or scan a barcode</option>
+          {products.map((product) => (
+            <option key={product.id} value={product.id}>
+              {product.name}
+              {product.barcode ? ` — ${product.barcode}` : " (no barcode)"}
+            </option>
+          ))}
+        </select>
+
+        <label htmlFor="stock-barcode" className="mt-3 block text-sm font-medium">
           Barcode
         </label>
         <input
           id="stock-barcode"
-          required
           list="known-barcodes"
           value={barcode}
           onChange={(event) => {
             setBarcode(event.target.value);
+            setProductId(null);
             setError("");
           }}
           placeholder="Scan or enter a barcode"
@@ -162,6 +215,7 @@ export default function StockAdjustmentForm({
           buttonLabel="Scan stock barcode"
           onDetected={(value) => {
             setBarcode(value);
+            setProductId(null);
             setError("");
           }}
         />
@@ -169,6 +223,7 @@ export default function StockAdjustmentForm({
           buttonLabel="Connect serial stock scanner"
           onDetected={(value) => {
             setBarcode(value);
+            setProductId(null);
             setError("");
           }}
         />

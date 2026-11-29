@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
+import InvoiceDownloadLink from "@/components/InvoiceDownloadLink";
 import {
   formatCurrency,
   formatDate,
@@ -17,6 +18,8 @@ type Props = {
   limit?: number;
   emptyMessage?: string;
   onRetry?: () => void;
+  /** Re-read sales when a row is expanded so details are never stale. */
+  onRefresh?: () => void | Promise<void>;
 };
 
 function ComplianceSummary({ sale }: { sale: Sale }) {
@@ -80,9 +83,30 @@ export default function SalesHistoryTable({
   limit,
   emptyMessage = "No sales recorded yet.",
   onRetry,
+  onRefresh,
 }: Props) {
-  const [expandedSaleId, setExpandedSaleId] = useState<number | null>(null);
+  const [expandedSaleIds, setExpandedSaleIds] = useState<Set<number>>(
+    () => new Set<number>()
+  );
   const visibleSales = limit ? sales.slice(0, limit) : sales;
+
+  useEffect(() => {
+    if (expandedSaleIds.size === 0) return;
+    const visibleIds = new Set(sales.map((sale) => sale.id));
+    const next = new Set([...expandedSaleIds].filter((id) => visibleIds.has(id)));
+    if (next.size === expandedSaleIds.size) return;
+    queueMicrotask(() => setExpandedSaleIds(next));
+  }, [sales, expandedSaleIds]);
+
+  function toggleDetails(id: number) {
+    setExpandedSaleIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+    void onRefresh?.();
+  }
 
   if (loading) {
     return <p className="text-sm text-slate-500">Loading sales history...</p>;
@@ -134,16 +158,13 @@ export default function SalesHistoryTable({
                   <div>#{sale.id}</div>
                   <button
                     type="button"
-                    onClick={() =>
-                      setExpandedSaleId((current) =>
-                        current === sale.id ? null : sale.id
-                      )
-                    }
-                    aria-expanded={expandedSaleId === sale.id}
+                    onClick={() => toggleDetails(sale.id)}
+                    aria-expanded={expandedSaleIds.has(sale.id)}
+                    aria-controls={`sale-details-${sale.id}`}
                     aria-label={`Order details for sale ${sale.id}`}
                     className="mt-2 text-xs font-medium text-indigo-700 hover:underline"
                   >
-                    {expandedSaleId === sale.id ? "Hide details" : "Details"}
+                    {expandedSaleIds.has(sale.id) ? "Hide details" : "Details"}
                   </button>
                 </td>
                 <td className="p-3 text-xs text-slate-600">
@@ -177,27 +198,25 @@ export default function SalesHistoryTable({
                     >
                       Print receipt
                     </Link>
-                    <a
-                      href={`/api/invoices?id=${sale.id}&format=csv`}
-                      download
-                      aria-label={`Invoice CSV for sale ${sale.id}`}
+                    <InvoiceDownloadLink
+                      id={sale.id}
+                      format="csv"
+                      label="CSV"
+                      ariaLabel={`Invoice CSV for sale ${sale.id}`}
                       className="text-xs font-medium text-indigo-700 hover:underline"
-                    >
-                      CSV
-                    </a>
-                    <a
-                      href={`/api/invoices?id=${sale.id}&format=json`}
-                      download
-                      aria-label={`Invoice JSON for sale ${sale.id}`}
+                    />
+                    <InvoiceDownloadLink
+                      id={sale.id}
+                      format="json"
+                      label="JSON"
+                      ariaLabel={`Invoice JSON for sale ${sale.id}`}
                       className="text-xs font-medium text-indigo-700 hover:underline"
-                    >
-                      JSON
-                    </a>
+                    />
                   </div>
                 </td>
               </tr>
-              {expandedSaleId === sale.id && (
-                <tr className="bg-slate-50">
+              {expandedSaleIds.has(sale.id) && (
+                <tr id={`sale-details-${sale.id}`} className="bg-slate-50">
                   <td colSpan={7} className="p-3 text-xs text-slate-600">
                     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                       <p><strong>Order date:</strong> {formatDateTime(sale.orderDate)}</p>
