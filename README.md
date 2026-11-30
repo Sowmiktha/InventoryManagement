@@ -99,7 +99,7 @@ Migrations are versioned in `db/migrations/` and safe to rerun. Sample product d
 
 ## Android APK
 
-`android/` is a Capacitor WebView wrapper around the running StockPilot web app. It is not a standalone offline build: the Next.js server and PostgreSQL must be running and reachable from the Android device at the URL in `capacitor.config.ts` (currently `http://20.101.21.27:3000`).
+`android/` is a Capacitor WebView wrapper around the running StockPilot web app. It is not a standalone offline build: the Next.js server and PostgreSQL must be running and reachable from the Android device at the URL in `capacitor.config.ts` (currently the HTTPS tunnel `https://lending-exhibit-barcelona-visitors.trycloudflare.com`). The Cloudflare Quick Tunnel URL is temporary; if the tunnel restarts, update `capacitor.config.ts` with the new URL and rebuild the APK.
 
 To rebuild a debug APK:
 
