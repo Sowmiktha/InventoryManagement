@@ -5,7 +5,7 @@ const config: CapacitorConfig = {
   appName: "StockPilot",
   webDir: "public",
   server: {
-    url: "https://lending-exhibit-barcelona-visitors.trycloudflare.com",
+    url: "https://perceived-address-likewise-tribes.trycloudflare.com",
     cleartext: true,
   },
   android: {
