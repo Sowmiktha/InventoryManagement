@@ -102,7 +102,7 @@ export default function SiteHeader() {
               aria-label="Profile"
               aria-expanded={profileOpen}
               aria-controls="profile-menu"
-              title={user ? `${user.name} · ${user.role}` : "Profile"}
+              title="Profile"
               onClick={() => setProfileOpen((open) => !open)}
               className="flex h-[38px] w-[38px] items-center justify-center rounded-lg border bg-white text-lg text-slate-600 hover:bg-slate-50 hover:text-indigo-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
             >

@@ -114,6 +114,7 @@ describe("SiteHeader", () => {
 
     const profileButton = screen.getByRole("button", { name: "Profile" });
     expect(profileButton.getAttribute("aria-expanded")).toBe("false");
+    expect(profileButton.getAttribute("title")).toBe("Profile");
     expect(screen.queryByText("Avery Admin")).toBeNull();
     fireEvent.click(profileButton);
 
