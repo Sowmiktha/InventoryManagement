@@ -30,13 +30,38 @@ for (const fileName of [".env.local", ".env"]) {
   }
 }
 
-const pool = new pg.Pool({
-  host: env.DB_HOST,
-  port: Number(env.DB_PORT),
-  database: env.DB_NAME,
-  user: env.DB_USER,
-  password: env.DB_PASSWORD,
-});
+function sslConfig(databaseUrl, flag) {
+  if (flag === "true" || flag === "1") return { rejectUnauthorized: false };
+  if (!databaseUrl) return undefined;
+
+  try {
+    return new URL(databaseUrl).searchParams.get("sslmode") === "require"
+      ? { rejectUnauthorized: false }
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function poolConfig() {
+  if (env.DATABASE_URL) {
+    return {
+      connectionString: env.DATABASE_URL,
+      ssl: sslConfig(env.DATABASE_URL, env.DB_SSL),
+    };
+  }
+
+  return {
+    host: env.DB_HOST,
+    port: Number(env.DB_PORT || 5432),
+    database: env.DB_NAME,
+    user: env.DB_USER,
+    password: env.DB_PASSWORD,
+    ssl: sslConfig(undefined, env.DB_SSL),
+  };
+}
+
+const pool = new pg.Pool(poolConfig());
 
 function hashPassword(password) {
   const salt = crypto.randomBytes(16);

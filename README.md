@@ -128,7 +128,7 @@ The APK allows cleartext HTTP for the LAN URL and requests the `CAMERA` permissi
 
 - **CI:** `.github/workflows/ci.yml` installs with `npm ci`, then runs lint, typecheck, tests and a production build on Node 22.
 - **Docker:** `docker build -t stockpilot .`, then `docker run -p 3000:3000 --env-file .env.local stockpilot`. Apply migrations and seed users before first use with the corresponding `npm run` commands in a one-off container.
-- **Hosted Node platforms:** set `DB_*`, `AUTH_SECRET` and `GST_STATE_CODE`, run `npm ci && npm run db:migrate && npm run db:seed && npm run build`, then `npm start`.
+- **Hosted Node platforms:** set `DATABASE_URL` (or `DB_*`), `AUTH_SECRET` and `GST_STATE_CODE`, run `npm ci && npm run db:migrate && npm run db:seed && npm run build`, then `npm start`. See `DEPLOYMENT.md` for the always-on Vercel + Neon setup.
 
 ## Security and dependency status
 

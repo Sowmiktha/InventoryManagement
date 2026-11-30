@@ -39,20 +39,45 @@ function loadEnvFiles() {
 
 loadEnvFiles();
 
-const required = ["DB_HOST", "DB_NAME", "DB_USER", "DB_PASSWORD"];
-const missing = required.filter((key) => !process.env[key]);
-if (missing.length > 0) {
-  console.error(`Missing database environment variables: ${missing.join(", ")}`);
-  process.exit(1);
+function sslConfig(databaseUrl, flag) {
+  if (flag === "true" || flag === "1") return { rejectUnauthorized: false };
+  if (!databaseUrl) return undefined;
+
+  try {
+    return new URL(databaseUrl).searchParams.get("sslmode") === "require"
+      ? { rejectUnauthorized: false }
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
-const pool = new pg.Pool({
-  host: process.env.DB_HOST,
-  port: Number(process.env.DB_PORT || 5432),
-  database: process.env.DB_NAME,
-  user: process.env.DB_USER,
-  password: process.env.DB_PASSWORD,
-});
+function poolConfig() {
+  if (process.env.DATABASE_URL) {
+    return {
+      connectionString: process.env.DATABASE_URL,
+      ssl: sslConfig(process.env.DATABASE_URL, process.env.DB_SSL),
+    };
+  }
+
+  const required = ["DB_HOST", "DB_NAME", "DB_USER", "DB_PASSWORD"];
+  const missing = required.filter((key) => !process.env[key]);
+  if (missing.length > 0) {
+    console.error(`Missing database environment variables: ${missing.join(", ")}`);
+    process.exit(1);
+  }
+
+  return {
+    host: process.env.DB_HOST,
+    port: Number(process.env.DB_PORT || 5432),
+    database: process.env.DB_NAME,
+    user: process.env.DB_USER,
+    password: process.env.DB_PASSWORD,
+    ssl: sslConfig(undefined, process.env.DB_SSL),
+  };
+}
+
+const pool = new pg.Pool(poolConfig());
 
 async function migrate() {
   const client = await pool.connect();

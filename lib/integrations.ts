@@ -16,8 +16,15 @@ export type StockChangeEvent = {
 };
 
 function signPayload(payload: string): string {
-  const secret = process.env.AUTH_SECRET || "stockpilot-local-dev-secret";
-  return crypto.createHmac("sha256", secret).update(payload).digest("hex");
+  const secret = process.env.AUTH_SECRET;
+  if (!secret && process.env.NODE_ENV === "production") {
+    throw new Error("AUTH_SECRET must be set in production");
+  }
+
+  return crypto
+    .createHmac("sha256", secret || "stockpilot-local-dev-secret")
+    .update(payload)
+    .digest("hex");
 }
 
 export async function notifyStockChange(

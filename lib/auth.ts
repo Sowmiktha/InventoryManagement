@@ -25,7 +25,14 @@ export class AuthError extends Error {
 }
 
 function authSecret(): string {
-  return process.env.AUTH_SECRET || "stockpilot-local-dev-secret";
+  const secret = process.env.AUTH_SECRET;
+  if (secret) return secret;
+
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("AUTH_SECRET must be set in production");
+  }
+
+  return "stockpilot-local-dev-secret";
 }
 
 function encodeBase64Url(value: string): string {
