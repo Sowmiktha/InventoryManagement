@@ -15,7 +15,13 @@ export type Permission =
   | "settings:write";
 
 export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
-  STAFF: ["products:read", "sales:read", "sales:write", "batches:read"],
+  STAFF: [
+    "products:read",
+    "sales:read",
+    "sales:write",
+    "reports:read",
+    "batches:read",
+  ],
   SUPERVISOR: [
     "products:read",
     "products:write",

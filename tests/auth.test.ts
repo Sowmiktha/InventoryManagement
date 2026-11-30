@@ -49,9 +49,10 @@ describe("session tokens", () => {
 });
 
 describe("role permissions", () => {
-  it("limits staff to sales and read-only catalog access", () => {
+  it("gives staff sales, reports and read-only catalog access", () => {
     expect(can("STAFF", "sales:write")).toBe(true);
     expect(can("STAFF", "products:read")).toBe(true);
+    expect(can("STAFF", "reports:read")).toBe(true);
     expect(can("STAFF", "products:write")).toBe(false);
     expect(can("STAFF", "users:read")).toBe(false);
   });

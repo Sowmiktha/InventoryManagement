@@ -40,9 +40,9 @@ Override these with `SEED_ADMIN_EMAIL`, `SEED_SUPERVISOR_EMAIL`, `SEED_STAFF_EMA
 
 | Area | Staff | Supervisor | Admin |
 | --- | --- | --- | --- |
-| View products, sales, batches, stock history | ✅ | ✅ | ✅ |
+| View products, sales, batches, stock history, reports | ✅ | ✅ | ✅ |
 | Create sales | ✅ | ✅ | ✅ |
-| Add/edit products, stock movements, reports, batches, settings | — | ✅ | ✅ |
+| Add/edit products, stock movements, batches, settings | — | ✅ | ✅ |
 | Manage users, integrations and security settings | — | — | ✅ |
 
 ## Project structure
