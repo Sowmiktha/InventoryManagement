@@ -97,6 +97,19 @@ Integrations are deliberately configuration-only. When an integration is enabled
 
 Migrations are versioned in `db/migrations/` and safe to rerun. Sample product data is not bundled; create products through the dashboard or API.
 
+## Android APK
+
+`android/` is a Capacitor WebView wrapper around the running StockPilot web app. It is not a standalone offline build: the Next.js server and PostgreSQL must be running and reachable from the Android device at the URL in `capacitor.config.ts` (currently `http://20.101.21.27:3000`).
+
+To rebuild a debug APK:
+
+1. Install a JDK 21 and Android SDK platform 36 with build-tools 36.0.0, then set `JAVA_HOME` and `ANDROID_HOME`.
+2. Run `npm install && npx cap sync android`.
+3. Run `cd android && ./gradlew assembleDebug` (Windows: `gradlew.bat assembleDebug`).
+4. Install `android/app/build/outputs/apk/debug/app-debug.apk` on the device.
+
+The APK allows cleartext HTTP for the LAN URL and requests the `CAMERA` permission for barcode scanning.
+
 ## Scripts
 
 | Command | Purpose |
