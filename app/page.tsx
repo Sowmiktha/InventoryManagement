@@ -417,7 +417,7 @@ function Dashboard() {
     lowStockToastShownRef.current = true;
     queueMicrotask(() => {
       setShowLowStockToast(true);
-      window.setTimeout(() => setShowLowStockToast(false), 1000);
+      window.setTimeout(() => setShowLowStockToast(false), 5000);
     });
   }, [loading, lowStock]);
 

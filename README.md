@@ -12,7 +12,7 @@ StockPilot is an inventory, point-of-sale (POS), replenishment and compliance ap
 
 - **Inventory dashboard:** product list, search, add, edit, delete, stock adjustments and movement history.
 - **Replenishment:** reorder point, minimum stock, maximum stock and lead time on every product; demand forecasting from the last 30 days of sales; LOW/WATCH/OK status, days of cover and suggested reorder quantity.
-- **Low-stock notice:** opening the inventory page shows a brief one-second visual alert when products are low; no sounds are played. The alerts panel lists all LOW/WATCH forecasts.
+- **Low-stock notice:** opening the inventory page shows a five-second visual alert when products are low; no sounds are played. The alerts panel lists all LOW/WATCH forecasts.
 - **Barcode scanning:** keyboard scanners, ZXing camera decoding and native Web Serial USB/RS-232 scanners.
 - **POS checkout:** search/scan to cart, quantity controls, cash/UPI/card payment and a compact expandable **Details** button on cart items for order date, customer, ship date, created by and bank account.
 - **Batch, serial and expiry tracking:** receive batches with expiry dates, suppliers and serial numbers; sales consume tracked batches first-expiry-first-out and store batch/serial traceability with each sale item.
