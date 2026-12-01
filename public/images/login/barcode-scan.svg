@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" width="1200" height="900" role="img" aria-label="Smartphone scanning a barcode on a cardboard package">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e9f5ff"/>
+      <stop offset="0.55" stop-color="#e8fbf8"/>
+      <stop offset="1" stop-color="#f0edff"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0f2233"/>
+      <stop offset="1" stop-color="#0b1a28"/>
+    </linearGradient>
+    <linearGradient id="teal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2dd4bf"/>
+      <stop offset="1" stop-color="#0ea5b7"/>
+    </linearGradient>
+    <linearGradient id="tealDark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#14b8a6"/>
+      <stop offset="1" stop-color="#0d9488"/>
+    </linearGradient>
+    <linearGradient id="box" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fde9c8"/>
+      <stop offset="1" stop-color="#f3d09a"/>
+    </linearGradient>
+    <linearGradient id="boxSide" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e3bd7c"/>
+      <stop offset="1" stop-color="#d3a45e"/>
+    </linearGradient>
+    <linearGradient id="scan" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5eead4" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#5eead4" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#5eead4" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.45" r="0.55">
+      <stop offset="0" stop-color="#2dd4bf" stop-opacity="0.3"/>
+      <stop offset="1" stop-color="#2dd4bf" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#0f2a3a" flood-opacity="0.2"/>
+    </filter>
+  </defs>
+
+  <style>
+    .float{animation:float 6s ease-in-out infinite}
+    .scanLine{animation:scanLine 2.4s ease-in-out infinite}
+    .scanSweep{animation:scanSweep 2.4s ease-in-out infinite}
+    .cornerPulse{animation:cornerPulse 2.4s ease-in-out infinite}
+    .checkPop{animation:checkPop 2.4s ease-in-out infinite}
+    .orbit{animation:orbit 12s linear infinite;transform-origin:600px 430px}
+    @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-12px)}}
+    @keyframes scanLine{0%,100%{transform:translateY(-30px);opacity:0}15%{opacity:1}85%{opacity:1}100%{transform:translateY(30px);opacity:0}}
+    @keyframes scanSweep{0%,100%{transform:translateY(-120px);opacity:0}20%{opacity:1}80%{opacity:1}100%{transform:translateY(120px);opacity:0}}
+    @keyframes cornerPulse{0%,100%{opacity:.5}50%{opacity:1}}
+    @keyframes checkPop{0%,60%,100%{opacity:0;transform:scale(.5)}72%{opacity:1;transform:scale(1)}}
+    @keyframes orbit{to{transform:rotate(360deg)}}
+    @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+  </style>
+
+  <rect width="1200" height="900" fill="url(#bg)"/>
+  <circle cx="600" cy="430" r="300" fill="url(#glow)"/>
+
+  <g class="orbit" opacity="0.5">
+    <circle cx="600" cy="430" r="300" fill="none" stroke="#99e6dc" stroke-width="2" stroke-dasharray="8 14"/>
+  </g>
+
+  <g class="float" filter="url(#soft)">
+    <rect x="430" y="150" width="340" height="560" rx="48" fill="#0f172a"/>
+    <rect x="448" y="185" width="304" height="490" rx="28" fill="url(#screen)"/>
+    <rect x="540" y="168" width="120" height="18" rx="9" fill="#0f172a"/>
+    <rect x="460" y="200" width="280" height="430" rx="22" fill="#0ea5b7" opacity="0.06"/>
+    <g stroke="#5eead4" stroke-width="5" stroke-linecap="round" fill="none" class="cornerPulse">
+      <path d="M510 300 h-30 v-30"/>
+      <path d="M690 300 h30 v-30"/>
+      <path d="M510 470 h-30 v30"/>
+      <path d="M690 470 h30 v30"/>
+    </g>
+    <rect class="scanSweep" x="505" y="335" width="190" height="100" rx="6" fill="url(#scan)"/>
+    <rect class="scanLine" x="505" y="380" width="190" height="4" rx="2" fill="#5eead4"/>
+    <g fill="#e2e8f0" opacity="0.85">
+      <rect x="520" y="395" width="6" height="50"/><rect x="534" y="395" width="4" height="50"/>
+      <rect x="544" y="395" width="9" height="50"/><rect x="560" y="395" width="5" height="50"/>
+      <rect x="572" y="395" width="7" height="50"/><rect x="586" y="395" width="4" height="50"/>
+      <rect x="598" y="395" width="10" height="50"/><rect x="614" y="395" width="5" height="50"/>
+      <rect x="626" y="395" width="6" height="50"/><rect x="640" y="395" width="8" height="50"/>
+      <rect x="654" y="395" width="4" height="50"/><rect x="666" y="395" width="7" height="50"/>
+    </g>
+    <g class="checkPop">
+      <circle cx="660" cy="250" r="26" fill="#22c55e"/>
+      <path d="M648 250 l8 8 l16 -18" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </g>
+    <rect x="545" y="690" width="110" height="6" rx="3" fill="#334155"/>
+  </g>
+
+  <g filter="url(#soft)">
+    <path d="M150 520 l150 -84 l150 84 l0 150 l-150 84 l-150 -84 Z" fill="url(#boxSide)"/>
+    <path d="M150 520 l150 84 l150 -84 l-150 -84 Z" fill="url(#box)"/>
+    <path d="M300 604 l0 150 l150 -84 l0 -150 Z" fill="url(#boxSide)"/>
+    <path d="M300 604 l-150 84 M300 604 l150 -84" stroke="#c89a4e" stroke-width="3" fill="none" opacity=".5"/>
+    <path d="M225 480 l0 84" stroke="#c89a4e" stroke-width="3" fill="none" opacity=".4"/>
+    <path d="M150 520 l150 84 l150 -84" stroke="#b8843f" stroke-width="4" fill="none" opacity=".4"/>
+    <rect x="190" y="600" width="90" height="64" rx="8" fill="#fff"/>
+    <g fill="#0f172a">
+      <rect x="200" y="612" width="5" height="40"/><rect x="211" y="612" width="3" height="40"/>
+      <rect x="219" y="612" width="7" height="40"/><rect x="231" y="612" width="4" height="40"/>
+      <rect x="240" y="612" width="6" height="40"/><rect x="251" y="612" width="4" height="40"/>
+      <rect x="260" y="612" width="8" height="40"/>
+    </g>
+  </g>
+
+  <g class="float" style="animation-delay:1s" filter="url(#soft)">
+    <path d="M930 300 l110 -62 l110 62 l0 110 l-110 62 l-110 -62 Z" fill="url(#tealDark)"/>
+    <path d="M930 300 l110 62 l110 -62 l-110 -62 Z" fill="url(#teal)"/>
+    <path d="M1040 362 l0 110 l110 -62 l0 -110 Z" fill="url(#tealDark)"/>
+  </g>
+</svg>
