@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
+import LoadingState from "@/components/LoadingState";
 import LowStockPanel from "@/components/LowStockPanel";
 import RequireAuth from "@/components/RequireAuth";
 import StockAdjustmentForm, {
@@ -907,7 +908,7 @@ function Dashboard() {
         </p>
 
         {historyLoading ? (
-          <p className="text-sm text-slate-500">Loading history...</p>
+          <LoadingState label="Loading history..." rows={3} />
         ) : historyError ? (
           <div className="flex flex-wrap items-center gap-3">
             <p role="alert" className="text-sm text-red-700">
