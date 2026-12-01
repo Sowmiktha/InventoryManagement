@@ -12,6 +12,10 @@ vi.mock("../components/AuthProvider", () => ({
   useAuth: vi.fn(),
   useCan: vi.fn(),
 }));
+// ThemeToggle relies on useSyncExternalStore + document; stub it for header tests.
+vi.mock("../components/ThemeToggle", () => ({
+  default: () => <button type="button" aria-label="Toggle dark mode" />,
+}));
 
 const adminUser = {
   id: 1,
@@ -102,28 +106,35 @@ describe("SiteHeader", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("shows an accessible Support link", () => {
+  it("is hidden on the login page", () => {
+    vi.mocked(usePathname).mockReturnValue("/login");
+
+    const { container } = render(<SiteHeader />);
+    expect(container.firstChild).toBeNull();
+  });
+
+  it("opens an accessible menu drawer with a Support link", () => {
     render(<SiteHeader />);
 
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+
+    const dialog = screen.getByRole("dialog", { name: "Main menu" });
+    expect(dialog).toBeTruthy();
     const support = screen.getByRole("link", { name: "Support" });
     expect(support.getAttribute("href")).toBe("/support");
   });
 
-  it("shows the current user and admin profile menu items", () => {
+  it("shows the current user and admin menu items in the drawer", () => {
     render(<SiteHeader />);
 
-    const profileButton = screen.getByRole("button", { name: "Profile" });
-    expect(profileButton.getAttribute("aria-expanded")).toBe("false");
-    expect(profileButton.getAttribute("title")).toBe("Profile");
-    expect(screen.queryByText("Avery Admin")).toBeNull();
-    fireEvent.click(profileButton);
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
 
     expect(screen.getByText("Avery Admin")).toBeTruthy();
     expect(screen.getByText("ADMIN")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "My profile" }).getAttribute("href")).toBe(
+    expect(screen.getByRole("link", { name: "My Profile" }).getAttribute("href")).toBe(
       "/profile"
     );
-    expect(screen.getByRole("link", { name: "Manage users" }).getAttribute("href")).toBe(
+    expect(screen.getByRole("link", { name: "Users & Roles" }).getAttribute("href")).toBe(
       "/users"
     );
     expect(screen.getByRole("link", { name: "Integrations" }).getAttribute("href")).toBe(
@@ -143,18 +154,18 @@ describe("SiteHeader", () => {
     vi.mocked(useCan).mockReturnValue(() => false);
 
     render(<SiteHeader />);
-    fireEvent.click(screen.getByRole("button", { name: "Profile" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
 
-    expect(screen.getByRole("link", { name: "My profile" }).getAttribute("href")).toBe(
+    expect(screen.getByRole("link", { name: "My Profile" }).getAttribute("href")).toBe(
       "/profile"
     );
-    expect(screen.queryByRole("link", { name: "Manage users" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Users & Roles" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Integrations" })).toBeNull();
   });
 
   it("signs out through the API, refreshes and navigates to login", async () => {
     render(<SiteHeader />);
-    fireEvent.click(screen.getByRole("button", { name: "Profile" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
 
     await waitFor(() => {
